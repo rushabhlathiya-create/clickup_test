@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { getRememberedEmail } from "../auth/storage.js";
 
+const MAX_ATTEMPTS = 5;
+const LOCKOUT_SECONDS = 30;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validate({ name, email, password }, isSignUp) {
@@ -23,6 +25,14 @@ export default function LoginPage() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const [lockedFor, setLockedFor] = useState(0);
+
+  useEffect(() => {
+    if (lockedFor <= 0) return;
+    const id = setTimeout(() => setLockedFor((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [lockedFor]);
 
   const update = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
@@ -37,6 +47,7 @@ export default function LoginPage() {
     e.preventDefault();
     setFormError("");
     setNotice("");
+    if (lockedFor > 0) return;
     const found = validate(form, isSignUp);
     setErrors(found);
     if (Object.keys(found).length) return;
@@ -53,6 +64,13 @@ export default function LoginPage() {
       }
     } catch (err) {
       setFormError(err.message);
+      if (!isSignUp) {
+        const n = failures + 1;
+        if (n >= MAX_ATTEMPTS) {
+          setFailures(0);
+          setLockedFor(LOCKOUT_SECONDS);
+        } else setFailures(n);
+      }
     } finally {
       setBusy(false);
     }
@@ -86,8 +104,8 @@ export default function LoginPage() {
         )}
         {notice && <p className="notice" role="status">{notice}</p>}
         {formError && <p className="error" role="alert">{formError}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? "Please wait…" : isSignUp ? "Sign up" : "Log in"}
+        <button type="submit" disabled={busy || lockedFor > 0}>
+          {lockedFor > 0 ? `Try again in ${lockedFor}s` : busy ? "Please wait…" : isSignUp ? "Sign up" : "Log in"}
         </button>
       </form>
       <p className="muted">

@@ -1,11 +1,15 @@
 // All auth data lives in localStorage. No backend involved.
-// NOTE: this is a client-only demo; passwords are hashed but this is NOT real security.
-const USERS_KEY = "auth_users"; // { [email]: { name, email, passwordHash } }
+// NOTE: client-only demo. Passwords are salted + PBKDF2-hashed, but anyone who can
+// write localStorage can still forge a session. This is NOT real security.
+const USERS_KEY = "auth_users"; // { [email]: { name, email, salt, passwordHash } }
 const SESSION_KEY = "auth_session"; // { name, email, token, expiresAt }
 const REMEMBER_KEY = "auth_remembered_email";
 
 const SESSION_MS = 60 * 60 * 1000; // 1 hour
 const REMEMBER_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const PBKDF2_ITERATIONS = 150_000;
+
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 const read = (key, fallback) => {
   try {
@@ -17,30 +21,54 @@ const read = (key, fallback) => {
 };
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
-async function hash(text) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+function readUsers() {
+  const users = read(USERS_KEY, {});
+  if (isPlainObject(users)) return users;
+  localStorage.removeItem(USERS_KEY);
+  return {};
+}
+
+const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const randomHex = (n) => toHex(crypto.getRandomValues(new Uint8Array(n)));
+
+async function hash(password, saltHex) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("Secure context required: open this app over HTTPS or on localhost.");
+  }
+  const salt = Uint8Array.from(saltHex.match(/../g), (h) => parseInt(h, 16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
+    "deriveBits",
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
+    key,
+    256
+  );
+  return toHex(new Uint8Array(bits));
 }
 
 const normalize = (email) => email.trim().toLowerCase();
 
 export async function registerUser({ name, email, password }) {
-  const users = read(USERS_KEY, {});
+  const users = readUsers();
   const key = normalize(email);
   if (users[key]) throw new Error("An account with this email already exists.");
-  users[key] = { name: name.trim(), email: key, passwordHash: await hash(password) };
+  const salt = randomHex(16);
+  users[key] = { name: name.trim(), email: key, salt, passwordHash: await hash(password, salt) };
   write(USERS_KEY, users);
 }
 
 export async function loginUser({ email, password, remember }) {
-  const user = read(USERS_KEY, {})[normalize(email)];
-  if (!user || user.passwordHash !== (await hash(password))) {
-    throw new Error("Invalid email or password.");
-  }
+  const user = readUsers()[normalize(email)];
+  const valid =
+    isPlainObject(user) &&
+    typeof user.salt === "string" &&
+    user.passwordHash === (await hash(password, user.salt));
+  if (!valid) throw new Error("Invalid email or password.");
   const session = {
     name: user.name,
     email: user.email,
-    token: crypto.randomUUID(),
+    token: randomHex(16),
     expiresAt: Date.now() + (remember ? REMEMBER_MS : SESSION_MS),
   };
   write(SESSION_KEY, session);
@@ -50,13 +78,20 @@ export async function loginUser({ email, password, remember }) {
 }
 
 export function getSession() {
-  const session = read(SESSION_KEY, null);
-  if (!session || session.expiresAt < Date.now()) {
+  const s = read(SESSION_KEY, null);
+  const valid =
+    isPlainObject(s) &&
+    typeof s.email === "string" &&
+    s.email !== "" &&
+    typeof s.expiresAt === "number" &&
+    s.expiresAt > Date.now();
+  if (!valid) {
     localStorage.removeItem(SESSION_KEY);
     return null;
   }
-  return session;
+  return s;
 }
 
 export const clearSession = () => localStorage.removeItem(SESSION_KEY);
 export const getRememberedEmail = () => localStorage.getItem(REMEMBER_KEY) || "";
+export const SESSION_STORAGE_KEY = SESSION_KEY;
