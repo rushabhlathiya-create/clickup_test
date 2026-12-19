@@ -106,3 +106,14 @@
 }
 @media (max-height: 560px) and (orientation: landscape) { .stage { height: 70vh; } }
 @media (prefers-reduced-motion: reduce) { .overlay, .badge, .overlay__title--crash { animation: none; } }
+
+/* Leaderboard */
+.board { margin-top: 1rem; }
+.board h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.board__tabs { display: flex; gap: 0.25rem; margin-bottom: 0.5rem; }
+.board__tabs .rg-btn { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+.board__tabs [aria-pressed="true"] { background: rgba(255, 255, 255, 0.18); }
+.board__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.board__list li { display: grid; grid-template-columns: 2.5rem 1fr auto; gap: 0.5rem; font-size: 0.9rem; }
+.board__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board__you { font-weight: 600; }

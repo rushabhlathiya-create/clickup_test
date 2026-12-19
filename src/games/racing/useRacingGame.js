@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getRacingData, updateRacingData } from "../../data/gameDb.js";
+import { clearProgress, defaultRacingData, getGameData, saveProgress as pushProgress, savePrefs, submitScore } from "../../data/gameDb.js";
 import { createState, restoreState, snapshot, step } from "./engine.js";
 import * as sound from "./sound.js";
 
 const KEY_MAP = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 const HUD_EVERY_MS = 100;
 const SAVE_EVERY_MS = 2000;
+const GAME = "racing";
+const quiet = () => {}; // background syncs must never break gameplay
 
 const hudOf = (s) => ({ score: s.score, speed: Math.round(s.speed), level: s.level });
 
-export default function useRacingGame(email) {
-  const [data, setData] = useState(() => getRacingData(email));
+export default function useRacingGame() {
+  const [data, setData] = useState(defaultRacingData);
+  const [loadError, setLoadError] = useState("");
+  const [scoresVersion, setScoresVersion] = useState(0); // bumps after a score is saved (refreshes leaderboard)
   const [status, setStatus] = useState("idle"); // idle | running | paused | over
   const [hud, setHud] = useState({ score: 0, speed: 0, level: 1 });
   const [result, setResult] = useState(null);
@@ -21,12 +25,21 @@ export default function useRacingGame(email) {
   const inputRef = useRef({ left: false, right: false, up: false, down: false });
   statusRef.current = status;
 
-  const patch = useCallback((p) => setData(updateRacingData(email, p)), [email]);
+  // Load stats, saved progress and prefs from the API.
+  useEffect(() => {
+    let cancelled = false;
+    getGameData(GAME)
+      .then((d) => !cancelled && setData(d))
+      .catch((e) => !cancelled && setLoadError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const saveProgress = useCallback(() => {
+  const saveProgress = useCallback((keepalive = false) => {
     const s = stateRef.current;
-    if (!s.over && s.distance > 0) updateRacingData(email, { progress: snapshot(s) });
-  }, [email]);
+    if (!s.over && s.distance > 0) pushProgress(GAME, snapshot(s), { keepalive }).catch(quiet);
+  }, []);
 
   const setKey = useCallback((name, down) => {
     const inp = inputRef.current;
@@ -46,16 +59,17 @@ export default function useRacingGame(email) {
   const start = useCallback(() => {
     sound.unlock();
     sound.play("start");
-    patch({ progress: null });
+    clearProgress(GAME).catch(quiet);
+    setData((d) => ({ ...d, progress: null }));
     begin(createState(), "running");
-  }, [begin, patch]);
+  }, [begin]);
 
   const continueSaved = useCallback(() => {
     sound.unlock();
-    const s = restoreState(getRacingData(email).progress);
+    const s = restoreState(data.progress);
     if (!s) return start();
     begin(s, "paused");
-  }, [begin, email, start]);
+  }, [begin, data.progress, start]);
 
   const pause = useCallback(() => {
     if (statusRef.current !== "running") return;
@@ -76,8 +90,10 @@ export default function useRacingGame(email) {
 
   const toggleSound = useCallback(() => {
     sound.unlock();
-    patch((d) => ({ prefs: { ...d.prefs, sound: !d.prefs.sound } }));
-  }, [patch]);
+    const sound_ = !data.prefs.sound;
+    setData((d) => ({ ...d, prefs: { ...d.prefs, sound: sound_ } }));
+    savePrefs(GAME, { sound: sound_ }).catch(quiet);
+  }, [data.prefs.sound]);
 
   useEffect(() => {
     sound.setEnabled(data.prefs.sound);
@@ -87,20 +103,28 @@ export default function useRacingGame(email) {
   const finish = useCallback(() => {
     const s = stateRef.current;
     sound.play("crash");
-    const prev = getRacingData(email);
-    const isNewBest = s.score > prev.highScore;
-    const next = updateRacingData(email, {
-      highScore: Math.max(prev.highScore, s.score),
-      gamesPlayed: prev.gamesPlayed + 1,
-      totalDistance: prev.totalDistance + s.distance,
-      lastRun: { score: s.score, level: s.level, distance: Math.round(s.distance), at: Date.now() },
+    const run = { score: s.score, level: s.level, distance: Math.round(s.distance) };
+    const isNewBest = s.score > data.highScore;
+    // Show the result immediately from local state, then reconcile with the server's totals.
+    setData((d) => ({
+      ...d,
+      highScore: Math.max(d.highScore, run.score),
+      gamesPlayed: d.gamesPlayed + 1,
+      totalDistance: d.totalDistance + run.distance,
+      lastRun: { ...run, at: Date.now() },
       progress: null,
-    });
-    setData(next);
+    }));
     setHud(hudOf(s));
-    setResult({ score: s.score, best: next.highScore, isNewBest, level: s.level });
+    setResult({ ...run, best: Math.max(data.highScore, run.score), isNewBest, saveFailed: false });
     setStatus("over");
-  }, [email]);
+    submitScore(GAME, run)
+      .then((r) => {
+        setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
+        setResult((cur) => cur && { ...cur, best: r.highScore, isNewBest: r.isNewBest });
+        setScoresVersion((v) => v + 1);
+      })
+      .catch(() => setResult((cur) => cur && { ...cur, saveFailed: true }));
+  }, [data.highScore]);
 
   // Game loop: only active while running.
   useEffect(() => {
@@ -163,11 +187,11 @@ export default function useRacingGame(email) {
   // Save progress when leaving the game mid-run.
   useEffect(
     () => () => {
-      if (statusRef.current === "running" || statusRef.current === "paused") saveProgress();
+      if (statusRef.current === "running" || statusRef.current === "paused") saveProgress(true);
       sound.stopEngine();
     },
     [saveProgress]
   );
 
-  return { rendererRef, status, hud, data, result, start, continueSaved, pause, resume, togglePause, toggleSound, setKey };
+  return { rendererRef, status, hud, data, result, loadError, scoresVersion, start, continueSaved, pause, resume, togglePause, toggleSound, setKey };
 }

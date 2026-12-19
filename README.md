@@ -1,17 +1,30 @@
 # clickup_test
-## Login demo
+## Setup
 
-Run `npm install` then `npm run dev`. Auth data (users, session) is stored in localStorage only.
+Requires Node 22+ and MySQL 8.
 
-This is a front-end demo with no real security: anyone with access to the browser can read or edit
-localStorage and forge a session. Passwords are salted and hashed with PBKDF2, which needs a secure
-context (HTTPS or localhost). Sign-up reveals whether an email is registered, which is a known
-limitation without a backend.
+1. `npm install`
+2. Copy `.env.example` to `.env` and set `DB_USER` / `DB_PASSWORD` (and `DB_NAME`, default `racing_games`).
+3. `npm run db:setup` creates the database and tables (idempotent; see `server/schema.sql`).
+4. `npm run server` starts the API on port 3001; `npm run dev` starts Vite, which proxies `/api` to it.
+
+Auth uses server-side sessions: passwords are hashed with scrypt, session tokens are stored hashed in MySQL,
+and repeated failed logins lock the account for 30s. Sign-up reveals whether an email is registered.
+
+## API (all under `/api`, Bearer token except register/login/health)
+
+- Auth: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`
+- Users: `GET|PATCH|DELETE /users/me`
+- Games: `GET /games`, `GET /games/:game/data`
+- Scores: `POST|GET /games/:game/scores`, `DELETE /games/:game/scores/:id`
+- Leaderboard: `GET /games/:game/leaderboard?period=all|week|day&limit=`
+- Progress: `GET|PUT|DELETE /games/:game/progress`; preferences: `PATCH /games/:game/prefs`
 
 ## Games
 
 After login a game selection screen is shown. The Racing Car Game (Turbo Racer) is built with React hooks:
 steer with the arrow keys (Left/Right), Up/Down change speed, P or Esc pauses; on-screen buttons appear on touch devices.
 
-Game data (high score, races played, last run, saved in-progress race, sound preference) is stored per user in
-localStorage under the `game_db` key (see `src/data/gameDb.js`); there is no server database. Run `npm test` for engine tests.
+Game data (scores, stats, saved in-progress race, sound preference) is stored per user in MySQL via the API.
+`npm test` runs the engine tests and the API integration tests (the latter need a reachable MySQL with the schema
+applied; point `DB_NAME` at a throwaway database).

@@ -48,6 +48,7 @@ export function GameOverModal({ result, onRestart, onMenu }) {
         <div><dt>Highest score</dt><dd>{result.best}</dd></div>
         <div><dt>Level reached</dt><dd>{result.level}</dd></div>
       </dl>
+      {result.saveFailed && <p className="error" role="alert">Could not save your score. Check your connection.</p>}
       <button ref={ref} className="rg-btn rg-btn--primary" onClick={onRestart}>Play Again</button>
       <button className="rg-btn" onClick={onMenu}>Back to games</button>
     </div>

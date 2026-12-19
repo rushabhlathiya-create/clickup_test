@@ -1,4 +1,4 @@
-import { useAuth } from "../../auth/AuthContext.jsx";
+import Leaderboard from "./Leaderboard.jsx";
 import Stage from "./Stage.jsx";
 import TouchControls from "./TouchControls.jsx";
 import { GameOverModal, PauseOverlay, StartOverlay } from "./Overlays.jsx";
@@ -6,8 +6,7 @@ import useRacingGame from "./useRacingGame.js";
 import "./racing.css";
 
 export default function RacingGame({ onExit }) {
-  const { user } = useAuth();
-  const g = useRacingGame(user.email);
+  const g = useRacingGame();
   const { status, hud, data } = g;
   const active = status === "running" || status === "paused";
 
@@ -64,6 +63,8 @@ export default function RacingGame({ onExit }) {
             <li><span>Total distance</span><strong>{(data.totalDistance / 1000).toFixed(1)} km</strong></li>
             {data.lastRun && <li><span>Last score</span><strong>{data.lastRun.score}</strong></li>}
           </ul>
+          {g.loadError && <p className="error" role="alert">Could not load saved data: {g.loadError}</p>}
+          <Leaderboard game="racing" refreshKey={g.scoresVersion} />
           <p className="keys">← → steer · ↑ speed up · ↓ slow down · P / Esc pause</p>
         </aside>
       </div>

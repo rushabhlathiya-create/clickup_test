@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { getLockRemaining, getRememberedEmail } from "../auth/storage.js";
+import { getRememberedEmail } from "../auth/storage.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,7 +23,7 @@ export default function LoginPage() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lockedFor, setLockedFor] = useState(() => getLockRemaining());
+  const [lockedFor, setLockedFor] = useState(0);
 
   useEffect(() => {
     if (lockedFor <= 0) return;
@@ -61,7 +61,7 @@ export default function LoginPage() {
       }
     } catch (err) {
       setFormError(err.message);
-      if (!isSignUp) setLockedFor(getLockRemaining());
+      if (err.retryAfter) setLockedFor(err.retryAfter);
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { SESSION_STORAGE_KEY, clearSession, getSession, loginUser, registerUser } from "./storage.js";
+import { SESSION_STORAGE_KEY, getSession, loginUser, logoutUser, registerUser, verifySession } from "./storage.js";
 
 const AuthContext = createContext(null);
 
@@ -7,9 +7,17 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => getSession());
 
   const login = useCallback(async (creds) => setSession(await loginUser(creds)), []);
-  const logout = useCallback(() => {
-    clearSession();
+  const logout = useCallback(async () => {
+    await logoutUser();
     setSession(null);
+  }, []);
+
+  // Confirm a restored session is still valid on the server; server-side expiry logs out.
+  useEffect(() => {
+    if (getSession()) verifySession().catch(() => {});
+    const onExpired = () => setSession(null);
+    window.addEventListener("auth:expired", onExpired);
+    return () => window.removeEventListener("auth:expired", onExpired);
   }, []);
 
   // Log out automatically when the session expires while the tab is open.
