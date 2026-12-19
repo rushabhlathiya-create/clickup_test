@@ -1,0 +1,108 @@
+.racing { width: 100vw; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 0.75rem;
+  background: radial-gradient(ellipse at top, #1e293b, #020617 70%); color: #e2e8f0; user-select: none; -webkit-user-select: none; }
+.racing button { width: auto; }
+.racing__bar, .racing__main, .touch { width: min(980px, 100%); }
+.racing__bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.75rem; }
+.racing__bar h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.12em; text-transform: uppercase; color: #fff;
+  text-shadow: 0 0 14px #f97316; }
+.racing__main { display: flex; gap: 1.25rem; justify-content: center; align-items: flex-start; }
+
+.rg-btn { padding: 0.65rem 1.25rem; border: 1px solid #334155; border-radius: 999px; background: #1e293b; color: #f8fafc;
+  font: inherit; font-weight: 700; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, background 0.15s; }
+.rg-btn:hover:not(:disabled) { transform: translateY(-2px); background: #334155; }
+.rg-btn--primary { border-color: transparent; background: linear-gradient(135deg, #f97316, #ef4444);
+  box-shadow: 0 6px 20px rgb(239 68 68 / 0.45); }
+.rg-btn--primary:hover:not(:disabled) { background: linear-gradient(135deg, #fb923c, #f87171); }
+.rg-btn--ghost { background: rgb(15 23 42 / 0.6); }
+
+/* ---- stage ---- */
+.stage { position: relative; height: min(78vh, 760px); aspect-ratio: 3 / 5; overflow: hidden; border-radius: 16px;
+  background: #166534; box-shadow: 0 0 0 4px #0f172a, 0 20px 60px rgb(0 0 0 / 0.6); touch-action: none; contain: layout paint; }
+.grass { position: absolute; top: 0; bottom: 0; width: 18%; overflow: hidden;
+  background: repeating-linear-gradient(0deg, #15803d 0 6%, #166534 6% 12%); }
+.grass--left { left: 0; border-right: 3px solid #e2e8f0; }
+.grass--right { right: 0; border-left: 3px solid #e2e8f0; }
+.road { position: absolute; left: 18%; width: 64%; top: 0; bottom: 0; overflow: hidden;
+  background: linear-gradient(90deg, #1f2937, #374151 50%, #1f2937); }
+.scroll { position: absolute; left: 0; width: 100%; top: calc(var(--p) * -1%); height: calc(100% + var(--p) * 1%);
+  will-change: transform; }
+.dash { position: absolute; top: 0; height: 100%; width: 1.4%; margin-left: -0.7%;
+  background: linear-gradient(to bottom, #f8fafc 0 50%, transparent 50% 100%);
+  background-size: 100% calc(var(--p) / (100 + var(--p)) * 100%); }
+.prop { position: absolute; width: 38%; aspect-ratio: 1; margin-left: -19%; border-radius: 50%; }
+.prop--tree { background: radial-gradient(circle at 35% 35%, #4ade80, #15803d 55%, #14532d); box-shadow: 0 6px 8px rgb(0 0 0 / 0.35); }
+.prop--bush { width: 24%; margin-left: -12%; background: radial-gradient(circle at 35% 35%, #86efac, #22c55e 60%, #166534); }
+
+/* ---- cars ---- */
+.enemies { position: absolute; inset: 0; pointer-events: none; }
+.car { position: absolute; top: 0; width: 11%; height: 12.5%; --c: #ef4444; will-change: transform; }
+.car--player { top: 80%; --c: #38bdf8; filter: drop-shadow(0 0 8px rgb(56 189 248 / 0.7)); }
+.car--red { --c: #ef4444; } .car--yellow { --c: #eab308; } .car--green { --c: #22c55e; }
+.car--purple { --c: #a855f7; } .car--orange { --c: #f97316; } .car--white { --c: #e2e8f0; }
+.car--enemy { transform: translateY(-100%); }
+.car__body { position: absolute; inset: 0 8%; border-radius: 40% 40% 22% 22% / 22% 22% 12% 12%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c), #000 25%), var(--c) 50%, color-mix(in srgb, var(--c), #000 25%)); }
+.car__glass { position: absolute; left: 16%; right: 16%; top: 26%; height: 20%; border-radius: 30%; background: #0f172a; opacity: 0.85; }
+.car__roof { position: absolute; left: 20%; right: 20%; top: 48%; height: 26%; border-radius: 25%;
+  background: color-mix(in srgb, var(--c), #fff 15%); }
+.car__stripe { position: absolute; left: 44%; width: 12%; top: 2%; bottom: 2%; background: rgb(255 255 255 / 0.35); border-radius: 4px; }
+.car__light { position: absolute; top: 3%; width: 20%; height: 6%; border-radius: 40%; background: #fef08a; }
+.car__light--l { left: 12%; } .car__light--r { right: 12%; }
+.car__wheel { position: absolute; width: 14%; height: 20%; background: #020617; border-radius: 3px; }
+.car__wheel--fl, .car__wheel--bl { left: 0; } .car__wheel--fr, .car__wheel--br { right: 0; }
+.car__wheel--fl, .car__wheel--fr { top: 14%; } .car__wheel--bl, .car__wheel--br { bottom: 12%; }
+
+/* ---- hud ---- */
+.hud { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; pointer-events: none; }
+.hud__item { flex: 1; padding: 0.3rem 0.5rem; border-radius: 10px; background: rgb(2 6 23 / 0.72); text-align: center; }
+.hud__item span { display: block; font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; color: #94a3b8; }
+.hud__item strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; color: #fff; }
+.speedo { position: absolute; left: 8px; bottom: 8px; padding: 0.35rem 0.6rem; border-radius: 10px; background: rgb(2 6 23 / 0.72);
+  pointer-events: none; min-width: 92px; }
+.speedo strong { font-size: 1.4rem; color: #fbbf24; font-variant-numeric: tabular-nums; }
+.speedo span { margin-left: 0.25rem; font-size: 0.7rem; color: #94a3b8; }
+.speedo__bar { display: block; height: 5px; margin-top: 4px; border-radius: 3px; background: #334155; overflow: hidden; }
+.speedo__bar b { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.1s linear; }
+
+/* ---- overlays ---- */
+.overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.75rem; padding: 1rem; text-align: center; background: rgb(2 6 23 / 0.8); backdrop-filter: blur(4px);
+  animation: rg-fade 0.25s ease-out; }
+.overlay--over { background: rgb(69 10 10 / 0.82); }
+.overlay__title { margin: 0; font-size: 2rem; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; text-shadow: 0 0 18px #f97316; }
+.overlay__title--crash { color: #fca5a5; text-shadow: 0 0 18px #ef4444; animation: rg-pop 0.4s ease-out; }
+.overlay__sub, .overlay__hint { margin: 0; color: #94a3b8; font-size: 0.85rem; }
+.overlay__best { margin: 0; color: #cbd5e1; } .overlay__best strong { color: #fbbf24; }
+.badge { margin: 0; padding: 0.25rem 0.8rem; border-radius: 999px; background: #fbbf24; color: #422006; font-weight: 800; animation: rg-pop 0.5s ease-out; }
+.results { display: grid; gap: 0.4rem; width: min(260px, 100%); margin: 0.25rem 0 0.5rem; }
+.results div { display: flex; justify-content: space-between; padding: 0.45rem 0.8rem; border-radius: 10px; background: rgb(255 255 255 / 0.08); }
+.results dt { color: #cbd5e1; } .results dd { margin: 0; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+@keyframes rg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rg-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+/* ---- side panel ---- */
+.racing__side { width: 240px; display: flex; flex-direction: column; gap: 1rem; }
+.actions { display: flex; gap: 0.5rem; } .actions .rg-btn { flex: 1; padding-inline: 0.5rem; }
+.rg-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.stats { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.stats li { display: flex; justify-content: space-between; padding: 0.55rem 0.8rem; border-radius: 10px; background: #1e293b; }
+.stats span { color: #94a3b8; } .stats strong { color: #fff; font-variant-numeric: tabular-nums; }
+.keys { margin: 0; font-size: 0.8rem; color: #94a3b8; }
+
+/* ---- touch ---- */
+.touch { display: none; }
+@media (pointer: coarse), (max-width: 760px) {
+  .touch { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0.75rem auto 0; max-width: 420px; }
+  .touch__btn { flex: 1; height: 64px; border-radius: 16px; border: 0; background: #1e293b; color: #fff; font-size: 1.5rem;
+    touch-action: none; }
+  .touch__btn:active { background: #f97316; transform: scale(0.96); }
+}
+@media (max-width: 760px) {
+  .racing__main { flex-direction: column; align-items: center; }
+  .racing__side { width: min(420px, 100%); order: 2; }
+  .stage { height: min(60vh, 560px); }
+  .keys, .stats { display: none; }
+  .stage { height: min(56vh, 540px); }
+}
+@media (max-height: 560px) and (orientation: landscape) { .stage { height: 70vh; } }
+@media (prefers-reduced-motion: reduce) { .overlay, .badge, .overlay__title--crash { animation: none; } }
