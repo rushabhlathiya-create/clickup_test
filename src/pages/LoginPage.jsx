@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { getRememberedEmail } from "../auth/storage.js";
+import { getLockRemaining, getRememberedEmail } from "../auth/storage.js";
 
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_SECONDS = 30;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validate({ name, email, password }, isSignUp) {
@@ -25,8 +23,7 @@ export default function LoginPage() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [failures, setFailures] = useState(0);
-  const [lockedFor, setLockedFor] = useState(0);
+  const [lockedFor, setLockedFor] = useState(() => getLockRemaining());
 
   useEffect(() => {
     if (lockedFor <= 0) return;
@@ -64,13 +61,7 @@ export default function LoginPage() {
       }
     } catch (err) {
       setFormError(err.message);
-      if (!isSignUp) {
-        const n = failures + 1;
-        if (n >= MAX_ATTEMPTS) {
-          setFailures(0);
-          setLockedFor(LOCKOUT_SECONDS);
-        } else setFailures(n);
-      }
+      if (!isSignUp) setLockedFor(getLockRemaining());
     } finally {
       setBusy(false);
     }
