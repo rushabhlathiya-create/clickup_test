@@ -1,4 +1,5 @@
 import express from "express";
+import { config } from "./config.js";
 import { getPool } from "./db.js";
 import { errorHandler, notFound } from "./middleware.js";
 import authRoutes from "./routes/auth.js";
@@ -8,6 +9,7 @@ import userRoutes from "./routes/users.js";
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
+  if (config.trustProxy) app.set("trust proxy", config.trustProxy);
   app.use((_req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Cache-Control", "no-store");

@@ -6,7 +6,8 @@ Requires Node 22.9+ and MySQL 8.
 1. `npm install`
 2. Copy `.env.example` to `.env` and set `DB_USER` / `DB_PASSWORD` (both required; an empty password must be set explicitly as `DB_PASSWORD=`) and optionally `DB_NAME` (default `racing_games`).
 3. `npm run db:setup` creates the database and tables (idempotent; see `server/schema.sql`).
-4. `npm run server` starts the API on port 3001; `npm run dev` starts Vite, which proxies `/api` to it.
+4. Set `TRUST_PROXY` to the number of proxy hops in front of the API (`1` with the Vite dev proxy or one load balancer; `0` if exposed directly). Otherwise the per-IP login rate limit sees every user as one client.
+5. `npm run server` starts the API on port 3001; `npm run dev` starts Vite, which proxies `/api` to it.
 
 Auth uses server-side sessions: passwords are hashed with scrypt, session tokens are stored hashed in MySQL,
 and repeated failed logins lock the account for 30s. Sign-up reveals whether an email is registered.

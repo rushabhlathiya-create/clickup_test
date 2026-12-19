@@ -8,6 +8,8 @@ if (!env.DB_USER || env.DB_PASSWORD === undefined) {
 
 export const config = {
   port: int(env.PORT, 3001),
+  // Number of reverse-proxy hops to trust for the client IP (X-Forwarded-For); 0 = none.
+  trustProxy: int(env.TRUST_PROXY, 0),
   db: {
     host: env.DB_HOST || "127.0.0.1",
     port: int(env.DB_PORT, 3306),

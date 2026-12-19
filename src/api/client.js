@@ -19,7 +19,7 @@ export async function api(path, { method = "GET", body, keepalive = false } = {}
 
   let res;
   try {
-    res = await fetch(`/api${path}`, { method, headers, keepalive, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(`/api${path}`, { method, headers, keepalive, signal: AbortSignal.timeout(10_000), body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw Object.assign(new Error("Cannot reach the server. Check your connection and try again."), { status: 0 });
   }

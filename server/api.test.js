@@ -72,39 +72,41 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: -1 } })).status, 400);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: "9" } })).status, 400);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 9999, distance: 10 } })).status, 400);
-    const r1 = await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 100, level: 2, distance: 500 } });
+    // Distance beyond what top speed allows since the last submission is rejected.
+    assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 1000, distance: 5000 } })).status, 400);
+    const r1 = await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 20, level: 2, distance: 100 } });
     assert.equal(r1.status, 201);
     assert.equal(r1.json.isNewBest, true);
-    const r2 = await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 40, level: 1, distance: 200 } });
+    const r2 = await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 8, level: 1, distance: 40 } });
     assert.equal(r2.json.isNewBest, false);
     const d = (await call("GET", "/api/games/racing/data", { token: ta })).json;
-    assert.equal(d.highScore, 100);
+    assert.equal(d.highScore, 20);
     assert.equal(d.gamesPlayed, 2);
-    assert.equal(d.totalDistance, 700);
-    assert.equal(d.lastRun.score, 40);
+    assert.equal(d.totalDistance, 140);
+    assert.equal(d.lastRun.score, 8);
     const list = (await call("GET", "/api/games/racing/scores", { token: ta })).json;
     assert.equal(list.total, 2);
     // Delete the best score: aggregates recompute.
     const del = await call("DELETE", `/api/games/racing/scores/${r1.json.id}`, { token: ta });
-    assert.equal(del.json.highScore, 40);
+    assert.equal(del.json.highScore, 8);
     assert.equal(del.json.gamesPlayed, 1);
     assert.equal((await call("DELETE", `/api/games/racing/scores/${r1.json.id}`, { token: ta })).status, 404);
     // Cannot delete someone else's score.
-    const mine = list.items.find((s) => s.score === 40);
+    const mine = list.items.find((s) => s.score === 8);
     assert.equal((await call("DELETE", `/api/games/racing/scores/${mine.id}`, { token: tb })).status, 404);
   });
 
   test("leaderboard ranks users", async (t) => {
     if (!dbUp) return t.skip();
-    await call("POST", "/api/games/racing/scores", { token: tb, body: { score: 999999, level: 5, distance: 5_000_000 } });
+    await call("POST", "/api/games/racing/scores", { token: tb, body: { score: 20, level: 5, distance: 100 } });
     const lb = (await call("GET", "/api/games/racing/leaderboard?limit=100", { token: ta })).json;
     const names = lb.entries.map((e) => e.name);
     assert.ok(names.indexOf("Bob") < names.indexOf("Alice2"));
-    assert.equal(lb.you.score, 40);
+    assert.equal(lb.you.score, 8);
     assert.ok(lb.you.rank >= 2);
     assert.equal(lb.entries.find((e) => e.name === "Bob").isYou, false);
     const wk = (await call("GET", "/api/games/racing/leaderboard?period=week", { token: ta })).json;
-    assert.equal(wk.you.score, 40);
+    assert.equal(wk.you.score, 8);
     assert.equal((await call("GET", "/api/games/racing/leaderboard?period=bogus", { token: ta })).status, 400);
     assert.equal((await call("GET", "/api/games/racing/leaderboard")).status, 401);
   });

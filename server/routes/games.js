@@ -16,9 +16,12 @@ router.get(
 const game = Router({ mergeParams: true });
 router.use("/:game", requireAuth, loadGame, game);
 
-const MAX_SCORE = 10_000_000;
-const MAX_LEVEL = 1000;
-const MAX_DISTANCE = 1_000_000_000;
+// Engine limits: top speed 240 km/h (~66.7 m/s), score = floor(distance / 5), levels capped at 12.
+const MAX_SCORE = 200_000;
+const MAX_LEVEL = 12;
+const MAX_DISTANCE = 1_000_000;
+const MAX_METRES_PER_SEC = 67;
+const DISTANCE_SLACK = 100;
 const PERIODS = { all: null, week: 7, day: 1 };
 
 const scoreRow = (r) => ({ id: r.id, score: r.score, level: r.level, distance: r.distance, at: r.created_at.getTime() });
@@ -66,6 +69,17 @@ game.post(
         "SELECT high_score FROM user_game_stats WHERE user_id = ? AND game_id = ? FOR UPDATE",
         [req.user.id, req.game.id]
       );
+      // A run can't cover more ground than top speed allows since the previous submission
+      // (or account creation), so inflated distances/scores are rejected.
+      const [[{ secs }]] = await c.execute(
+        `SELECT TIMESTAMPDIFF(SECOND,
+                  COALESCE((SELECT MAX(created_at) FROM scores WHERE user_id = ? AND game_id = ?),
+                           (SELECT created_at FROM users WHERE id = ?)), NOW()) AS secs`,
+        [req.user.id, req.game.id, req.user.id]
+      );
+      if (distance > Math.max(secs, 0) * MAX_METRES_PER_SEC + DISTANCE_SLACK) {
+        throw new HttpError(400, "distance is not achievable in the elapsed time.");
+      }
       const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance) VALUES (?, ?, ?, ?, ?)", [
         req.user.id, req.game.id, score, level, distance,
       ]);

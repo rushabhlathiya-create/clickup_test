@@ -8,6 +8,15 @@ import { cleanEmail, cleanName, cleanPassword } from "../lib/validate.js";
 
 const router = Router();
 
+async function assertNotLocked(pool, userId) {
+  const [rows] = await pool.execute("SELECT locked_until FROM users WHERE id = ?", [userId]);
+  const until = rows[0]?.locked_until;
+  if (until && until.getTime() > Date.now()) {
+    const wait = Math.ceil((until.getTime() - Date.now()) / 1000);
+    throw new HttpError(429, `Too many attempts. Try again in ${wait}s.`, { retryAfter: wait });
+  }
+}
+
 // Per-IP limiter for the unauthenticated endpoints (each request costs a scrypt hash).
 const hits = new Map();
 function rateLimit(max, windowMs) {
@@ -88,6 +97,8 @@ router.post(
 
     // Always hash, even for unknown users, so timing doesn't reveal which emails exist.
     const ok = await verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
+    // Parallel attempts can pass the first check before the lock lands: re-check now.
+    if (user) await assertNotLocked(pool, user.id);
     if (!user || !ok) {
       if (user) {
         // Single atomic UPDATE (assignments evaluate left to right): safe under concurrent failures.
@@ -105,6 +116,7 @@ router.post(
             now, user.id,
           ]
         );
+        await assertNotLocked(pool, user.id);
       } else {
         noteUnknownFailure(email);
       }

@@ -20,6 +20,7 @@ export default function useRacingGame() {
   const [result, setResult] = useState(null);
 
   const rendererRef = useRef(null);
+  const progressRef = useRef({ queued: false, snap: null, keepalive: false }); // coalesces progress saves
   const syncRef = useRef(Promise.resolve()); // serializes server writes so they land in order
   const stateRef = useRef(createState());
   const statusRef = useRef(status);
@@ -47,8 +48,18 @@ export default function useRacingGame() {
   const saveProgress = useCallback((keepalive = false) => {
     const s = stateRef.current;
     if (s.over || s.distance <= 0) return;
-    const snap = snapshot(s);
-    enqueue(() => pushProgress(GAME, snap, { keepalive })).catch(quiet);
+    // Only the latest snapshot matters: if a save is already queued, just update it.
+    const pr = progressRef.current;
+    pr.snap = snapshot(s);
+    pr.keepalive ||= keepalive;
+    if (pr.queued) return;
+    pr.queued = true;
+    enqueue(() => {
+      const { snap, keepalive: ka } = pr;
+      pr.queued = false;
+      pr.keepalive = false;
+      return pushProgress(GAME, snap, { keepalive: ka });
+    }).catch(quiet);
   }, [enqueue]);
 
   const setKey = useCallback((name, down) => {
