@@ -12,6 +12,13 @@ try {
   await c.query(`CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4`);
   await c.changeUser({ database });
   await c.query(sql);
+  // Upgrade databases created before scores.run_id existed.
+  const [cols] = await c.query("SHOW COLUMNS FROM scores LIKE 'run_id'");
+  if (!cols.length) {
+    await c.query(
+      "ALTER TABLE scores ADD COLUMN run_id CHAR(32) NULL AFTER distance, ADD UNIQUE KEY uq_scores_run (user_id, game_id, run_id)"
+    );
+  }
   console.log(`Database "${database}" is ready.`);
 } finally {
   await c.end();

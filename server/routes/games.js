@@ -62,6 +62,11 @@ game.post(
     // The engine scores floor(distance / 5); reject scores the distance can't explain.
     if (score > Math.floor(distance / 5) + 1) throw new HttpError(400, "score is inconsistent with distance.");
 
+    if (b.runId !== undefined && !(typeof b.runId === "string" && /^[0-9a-f]{32}$/.test(b.runId))) {
+      throw new HttpError(400, "runId must be a 32-character hex string.");
+    }
+    const runId = b.runId ?? null;
+
     const out = await withTransaction(async (c) => {
       // Lock the stats row (creating it if needed) so concurrent submissions stay consistent.
       await c.execute("INSERT IGNORE INTO user_game_stats (user_id, game_id) VALUES (?, ?)", [req.user.id, req.game.id]);
@@ -69,6 +74,13 @@ game.post(
         "SELECT high_score FROM user_game_stats WHERE user_id = ? AND game_id = ? FOR UPDATE",
         [req.user.id, req.game.id]
       );
+      // Idempotent retry: this run was already saved, so don't count it twice.
+      if (runId) {
+        const [dup] = await c.execute("SELECT id FROM scores WHERE user_id = ? AND game_id = ? AND run_id = ?", [
+          req.user.id, req.game.id, runId,
+        ]);
+        if (dup.length) return { id: dup[0].id, isNewBest: false, highScore: before.high_score };
+      }
       // A run can't cover more ground than top speed allows since the previous submission
       // (or account creation), so inflated distances/scores are rejected.
       const [[{ secs }]] = await c.execute(
@@ -80,8 +92,8 @@ game.post(
       if (distance > Math.max(secs, 0) * MAX_METRES_PER_SEC + DISTANCE_SLACK) {
         throw new HttpError(400, "distance is not achievable in the elapsed time.");
       }
-      const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance) VALUES (?, ?, ?, ?, ?)", [
-        req.user.id, req.game.id, score, level, distance,
+      const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance, run_id) VALUES (?, ?, ?, ?, ?, ?)", [
+        req.user.id, req.game.id, score, level, distance, runId,
       ]);
       const isNewBest = score > before.high_score;
       await c.execute(

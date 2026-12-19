@@ -43,8 +43,10 @@ CREATE TABLE IF NOT EXISTS scores (
   score      INT UNSIGNED NOT NULL,
   level      SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   distance   INT UNSIGNED NOT NULL DEFAULT 0,
+  run_id     CHAR(32) NULL, -- client-generated; makes score submission idempotent
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_scores_run (user_id, game_id, run_id),
   KEY idx_scores_game_score (game_id, score),
   KEY idx_scores_user_game_time (user_id, game_id, created_at),
   CONSTRAINT fk_scores_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,

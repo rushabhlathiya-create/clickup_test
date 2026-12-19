@@ -7,6 +7,7 @@ const KEY_MAP = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDo
 const HUD_EVERY_MS = 100;
 const SAVE_EVERY_MS = 2000;
 const GAME = "racing";
+const SCORE_RETRY_MS = [2000, 5000, 15000];
 const quiet = () => {}; // background syncs must never break gameplay
 
 const hudOf = (s) => ({ score: s.score, speed: Math.round(s.speed), level: s.level });
@@ -138,13 +139,23 @@ export default function useRacingGame() {
     setHud(hudOf(s));
     setResult({ ...run, best: Math.max(data.highScore, run.score), isNewBest, saveFailed: false });
     setStatus("over");
-    enqueue(() => submitScore(GAME, run))
-      .then((r) => {
-        setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
-        setResult((cur) => cur && { ...cur, best: r.highScore, isNewBest: r.isNewBest });
-        setScoresVersion((v) => v + 1);
-      })
-      .catch(() => setResult((cur) => cur && { ...cur, saveFailed: true }));
+    // Retry with backoff; the run id makes repeats safe if an earlier attempt actually landed.
+    const runId = crypto.randomUUID().replaceAll("-", "");
+    const attempt = (n) =>
+      enqueue(() => submitScore(GAME, { ...run, runId }))
+        .then((r) => {
+          setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
+          setResult((cur) => cur && { ...cur, best: Math.max(cur.best, r.highScore), isNewBest: cur.isNewBest || r.isNewBest, saveFailed: false });
+          setScoresVersion((v) => v + 1);
+        })
+        .catch((e) => {
+          if (n < SCORE_RETRY_MS.length && (e.status === 0 || e.status >= 500 || e.name === "TimeoutError")) {
+            setTimeout(() => attempt(n + 1), SCORE_RETRY_MS[n]);
+          } else {
+            setResult((cur) => cur && { ...cur, saveFailed: true });
+          }
+        });
+    attempt(0);
   }, [data.highScore, enqueue]);
 
   // Game loop: only active while running.

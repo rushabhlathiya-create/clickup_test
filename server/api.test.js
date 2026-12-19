@@ -96,6 +96,16 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("DELETE", `/api/games/racing/scores/${mine.id}`, { token: tb })).status, 404);
   });
 
+  test("score submission is idempotent per runId", async (t) => {
+    if (!dbUp) return t.skip();
+    const body = { score: 2, level: 1, distance: 10, runId: "a".repeat(32) };
+    const before = (await call("GET", "/api/games/racing/data", { token: ta })).json.gamesPlayed;
+    assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body })).status, 201);
+    assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body })).status, 201);
+    assert.equal((await call("GET", "/api/games/racing/data", { token: ta })).json.gamesPlayed, before + 1);
+    assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { ...body, runId: "bad" } })).status, 400);
+  });
+
   test("leaderboard ranks users", async (t) => {
     if (!dbUp) return t.skip();
     await call("POST", "/api/games/racing/scores", { token: tb, body: { score: 20, level: 5, distance: 100 } });
