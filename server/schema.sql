@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS scores (
   level      SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   distance   INT UNSIGNED NOT NULL DEFAULT 0,
   run_id     CHAR(32) NULL, -- client-generated; makes score submission idempotent
+  played_at  DATETIME(3) NULL, -- when the run finished (created_at is when it was stored)
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_scores_run (user_id, game_id, run_id),

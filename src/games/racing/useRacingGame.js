@@ -140,9 +140,10 @@ export default function useRacingGame() {
     setResult({ ...run, best: Math.max(data.highScore, run.score), isNewBest, saveFailed: false });
     setStatus("over");
     // Retry with backoff; the run id makes repeats safe if an earlier attempt actually landed.
+    const finishedAt = Date.now();
     const runId = crypto.randomUUID().replaceAll("-", "");
     const attempt = (n) =>
-      enqueue(() => submitScore(GAME, { ...run, runId, keepProgress: n > 0 }))
+      enqueue(() => submitScore(GAME, { ...run, runId, ageMs: Date.now() - finishedAt }))
         .then((r) => {
           setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
           setResult((cur) => cur && { ...cur, best: Math.max(cur.best, r.highScore), isNewBest: cur.isNewBest || r.isNewBest, saveFailed: false });

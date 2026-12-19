@@ -19,6 +19,8 @@ try {
       "ALTER TABLE scores ADD COLUMN run_id CHAR(32) NULL AFTER distance, ADD UNIQUE KEY uq_scores_run (user_id, game_id, run_id)"
     );
   }
+  const [played] = await c.query("SHOW COLUMNS FROM scores LIKE 'played_at'");
+  if (!played.length) await c.query("ALTER TABLE scores ADD COLUMN played_at DATETIME(3) NULL AFTER run_id");
   console.log(`Database "${database}" is ready.`);
 } finally {
   await c.end();

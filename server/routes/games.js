@@ -22,6 +22,7 @@ const MAX_LEVEL = 12;
 const MAX_DISTANCE = 1_000_000;
 const MAX_METRES_PER_SEC = 67;
 const DISTANCE_SLACK = 100;
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PERIODS = { all: null, week: 7, day: 1 };
 
 const scoreRow = (r) => ({ id: r.id, score: r.score, level: r.level, distance: r.distance, at: r.created_at.getTime() });
@@ -30,7 +31,7 @@ const parsePrefs = (v) => (typeof v === "string" ? JSON.parse(v) : v) || {};
 async function loadData(db, userId, gameId) {
   const [[stats], [last], [prog]] = await Promise.all([
     db.execute("SELECT high_score, games_played, total_distance, prefs FROM user_game_stats WHERE user_id = ? AND game_id = ?", [userId, gameId]),
-    db.execute("SELECT id, score, level, distance, created_at FROM scores WHERE user_id = ? AND game_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", [userId, gameId]),
+    db.execute("SELECT id, score, level, distance, COALESCE(played_at, created_at) AS created_at FROM scores WHERE user_id = ? AND game_id = ? ORDER BY COALESCE(played_at, created_at) DESC, id DESC LIMIT 1", [userId, gameId]),
     db.execute("SELECT state FROM game_progress WHERE user_id = ? AND game_id = ?", [userId, gameId]),
   ]);
   const s = stats[0];
@@ -66,8 +67,9 @@ game.post(
       throw new HttpError(400, "runId must be a 32-character hex string.");
     }
     const runId = b.runId ?? null;
-    // Retries of an older run must not wipe the progress of a race started since.
-    const keepProgress = b.keepProgress === true;
+    // ageMs = how long ago the run finished (clock-skew free); retries of old runs send a larger value.
+    const ageMs = b.ageMs === undefined ? 0 : uint(b.ageMs, "ageMs", MAX_AGE_MS);
+    const playedAt = new Date(Date.now() - ageMs);
 
     const out = await withTransaction(async (c) => {
       // Lock the stats row (creating it if needed) so concurrent submissions stay consistent.
@@ -94,8 +96,8 @@ game.post(
       if (distance > Math.max(secs, 0) * MAX_METRES_PER_SEC + DISTANCE_SLACK) {
         throw new HttpError(400, "distance is not achievable in the elapsed time.");
       }
-      const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance, run_id) VALUES (?, ?, ?, ?, ?, ?)", [
-        req.user.id, req.game.id, score, level, distance, runId,
+      const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance, run_id, played_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        req.user.id, req.game.id, score, level, distance, runId, playedAt,
       ]);
       const isNewBest = score > before.high_score;
       await c.execute(
@@ -107,10 +109,11 @@ game.post(
           WHERE user_id = ? AND game_id = ?`,
         [score, score, distance, req.user.id, req.game.id]
       );
-      // A finished run ends any saved in-progress run.
-      if (!keepProgress) {
-        await c.execute("DELETE FROM game_progress WHERE user_id = ? AND game_id = ?", [req.user.id, req.game.id]);
-      }
+      // A finished run ends the saved progress that predates its finish. Progress saved after it
+      // (a newer race, when this is a delayed retry) is kept. 1s slack covers DATETIME rounding.
+      await c.execute("DELETE FROM game_progress WHERE user_id = ? AND game_id = ? AND updated_at <= ?", [
+        req.user.id, req.game.id, new Date(playedAt.getTime() + 1000),
+      ]);
       return { id: ins.insertId, isNewBest, highScore: Math.max(before.high_score, score) };
     });
     res.status(201).json({ ...out, data: await loadData(getPool(), req.user.id, req.game.id) });
@@ -235,7 +238,7 @@ game.put(
   wrap(async (req, res) => {
     const state = cleanProgress(isObj(req.body) ? req.body.state : null);
     await getPool().execute(
-      `INSERT INTO game_progress (user_id, game_id, state) VALUES (?, ?, ?)
+      `INSERT INTO game_progress (user_id, game_id, state, updated_at) VALUES (?, ?, ?, UTC_TIMESTAMP())
        ON DUPLICATE KEY UPDATE state = VALUES(state), updated_at = UTC_TIMESTAMP()`,
       [req.user.id, req.game.id, JSON.stringify(state)]
     );

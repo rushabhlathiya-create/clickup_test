@@ -18,8 +18,8 @@ export async function getGameData(game = "racing") {
   return { ...defaultRacingData(), ...d, prefs: { ...defaultRacingData().prefs, ...d.prefs } };
 }
 
-export const submitScore = (game, { score, level, distance, runId, keepProgress }) =>
-  api(`${base(game)}/scores`, { method: "POST", body: { score, level, distance: Math.round(distance), runId, keepProgress } });
+export const submitScore = (game, { score, level, distance, runId, ageMs }) =>
+  api(`${base(game)}/scores`, { method: "POST", body: { score, level, distance: Math.round(distance), runId, ageMs } });
 
 export const saveProgress = (game, state, opts) =>
   api(`${base(game)}/progress`, { method: "PUT", body: { state }, ...opts });

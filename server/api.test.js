@@ -104,11 +104,16 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body })).status, 201);
     assert.equal((await call("GET", "/api/games/racing/data", { token: ta })).json.gamesPlayed, before + 1);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { ...body, runId: "bad" } })).status, 400);
-    // A retry flagged keepProgress leaves a newer race's saved progress alone.
+    // A delayed retry (finished long ago) keeps newer saved progress and doesn't become the last run.
     const st = { playerX: 1, speed: 50, distance: 10, scroll: 3, enemies: [] };
+    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 3, distance: 15, runId: "c".repeat(32) } });
     await call("PUT", "/api/games/racing/progress", { token: ta, body: { state: st } });
-    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 1, distance: 5, runId: "b".repeat(32), keepProgress: true } });
+    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 1, distance: 5, runId: "b".repeat(32), ageMs: 600000 } });
     assert.deepEqual((await call("GET", "/api/games/racing/progress", { token: ta })).json.state, st);
+    assert.equal((await call("GET", "/api/games/racing/data", { token: ta })).json.lastRun.score, 3);
+    // A run that just finished clears progress saved before it.
+    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 1, distance: 5 } });
+    assert.equal((await call("GET", "/api/games/racing/progress", { token: ta })).json.state, null);
     await call("DELETE", "/api/games/racing/progress", { token: ta });
   });
 
