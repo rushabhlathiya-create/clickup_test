@@ -9,6 +9,8 @@ let base, server, dbUp = true, token, other;
 const stamp = `${Date.now()}p`;
 const emails = [`pa${stamp}@test.dev`, `pb${stamp}@test.dev`];
 const GAME = "highway-racing";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const start = async (t = token, body = {}) => (await call("POST", `/api/games/${GAME}/sessions`, { token: t, body })).json.sessionId;
 
 async function call(method, path, { token: t, body } = {}) {
   const res = await fetch(base + path, {
@@ -73,6 +75,9 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 10, completed: "yes" } })).status, 400);
     // Someone else's session is invisible.
     assert.equal((await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token: other, body: { score: 1 } })).status, 404);
+    // Too-short runs are not recorded (stops start/finish loops).
+    assert.equal((await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 10 } })).status, 400);
+    await sleep(2100);
     const fin = await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 10, level: 2, completed: true, activeSeconds: 0 } });
     assert.equal(fin.status, 201);
     assert.equal(fin.json.isNewBest, true);
@@ -86,7 +91,8 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
   });
 
   test("implausible scores and play time are rejected", async () => {
-    const { sessionId } = (await call("POST", `/api/games/${GAME}/sessions`, { token, body: {} })).json;
+    const sessionId = await start();
+    await sleep(2100);
     const r = await call("POST", `/api/games/${GAME}/sessions/${sessionId}/finish`, { token, body: { score: 150000 } });
     assert.equal(r.status, 400);
     const r2 = await call("POST", `/api/games/${GAME}/sessions/${sessionId}/finish`, { token, body: { score: 5, activeSeconds: 3000 } });
@@ -96,16 +102,41 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("POST", `/api/games/${GAME}/scores`, { token, body: { score: 1 } })).status, 400);
   });
 
+  test("continuing a saved run credits its earlier play time; restart supersedes old sessions", async () => {
+    const first = await start();
+    // Progress is saved with play time bounded by what the server saw (claim 500s, only a few elapsed).
+    assert.equal((await call("PUT", `/api/games/${GAME}/progress`, { token, body: { state: { n: 1 }, playedSeconds: 500 } })).status, 200);
+    const d = (await call("GET", `/api/games/${GAME}/data`, { token })).json;
+    assert.ok(d.progressSeconds <= 5, "play time claim is clamped");
+    // Starting again closes the earlier unfinished session of the same game.
+    const second = await start(token, { resume: true });
+    assert.equal((await call("POST", `/api/games/${GAME}/sessions/${first}/finish`, { token, body: { score: 1 } })).status, 404);
+    await sleep(2100);
+    assert.equal((await call("POST", `/api/games/${GAME}/sessions/${second}/finish`, { token, body: { score: 3 } })).status, 201);
+    // After the run finished, a late autosave must not bring the progress back.
+    const late = await call("PUT", `/api/games/${GAME}/progress`, { token, body: { state: { n: 2 } } });
+    assert.equal(late.json.ignored, true);
+    assert.equal((await call("GET", `/api/games/${GAME}/progress`, { token })).json.state, null);
+  });
+
+  test("finishing a session whose score was deleted answers 409, not 500", async () => {
+    const sid = await start();
+    await sleep(2100);
+    const fin = await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 2 } });
+    await call("DELETE", `/api/games/${GAME}/scores/${fin.json.id}`, { token });
+    assert.equal((await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 2 } })).status, 409);
+  });
+
   test("history, stats, achievements and leaderboard reflect finished runs", async () => {
     const hist = (await call("GET", "/api/users/me/history", { token })).json;
-    assert.equal(hist.total, 1);
+    assert.ok(hist.total >= 1);
     assert.equal(hist.items[0].gameId, GAME);
-    assert.equal(hist.items[0].completed, true);
+    assert.ok(hist.items.some((i) => i.completed === true));
     assert.ok(hist.items[0].startedAt <= hist.items[0].endedAt);
     assert.equal((await call("GET", `/api/users/me/history?game=racing`, { token })).json.total, 0);
     const stats = (await call("GET", "/api/users/me/stats", { token })).json;
-    assert.equal(stats.totals.gamesPlayed, 1);
-    assert.equal(stats.totals.completions, 1);
+    assert.ok(stats.totals.gamesPlayed >= 1);
+    assert.ok(stats.totals.completions >= 1);
     assert.equal(stats.recentGames[0].gameId, GAME);
     assert.ok(stats.totals.points >= 10);
     const ach = (await call("GET", "/api/achievements", { token })).json;
@@ -127,6 +158,7 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
     const d = (await call("GET", `/api/games/${GAME}/data`, { token })).json;
     assert.equal(d.prefs.vehicle, "muscle");
     assert.equal(d.prefs.traffic, "normal");
+    await start(); // session games only keep progress while a run is active
     assert.equal((await call("PUT", `/api/games/${GAME}/progress`, { token, body: { state: [1] } })).status, 400);
     assert.equal((await call("PUT", `/api/games/${GAME}/progress`, { token, body: { state: { blob: "x".repeat(30000) } } })).status, 413);
     assert.equal((await call("PUT", `/api/games/${GAME}/progress`, { token, body: { state: { cash: 5 } } })).status, 200);
@@ -134,10 +166,12 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
   });
 
   test("racing scores keep working and record play time and achievements", async () => {
-    const r = await call("POST", "/api/games/racing/scores", { token, body: { score: 2, level: 1, distance: 10, durationSec: 42 } });
+    const r = await call("POST", "/api/games/racing/scores", { token, body: { score: 2, level: 1, distance: 10, durationSec: 1 } });
     assert.equal(r.status, 201);
     assert.ok(r.json.unlocked.some((a) => a.id === "racing-first"));
-    assert.equal(r.json.data.totalSeconds, 42);
+    assert.equal(r.json.data.totalSeconds, 1);
+    // Play time can not exceed the time since the previous score / account creation.
+    assert.equal((await call("POST", "/api/games/racing/scores", { token, body: { score: 2, distance: 10, durationSec: 3600 } })).status, 400);
     assert.equal((await call("POST", "/api/games/racing/scores", { token, body: { score: 2, distance: 10, durationSec: -3 } })).status, 400);
     const stats = (await call("GET", "/api/users/me/stats", { token })).json;
     assert.ok(stats.totals.distinctGames >= 2);

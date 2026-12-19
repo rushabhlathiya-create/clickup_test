@@ -83,3 +83,13 @@ test("snapshot round-trips", () => {
   const restored = JSON.parse(JSON.stringify(s));
   assert.deepEqual(endMonth(restored), endMonth(s));
 });
+
+test("saved snapshots are validated", async () => {
+  const { createGame, validate } = await import("./businessLogic.js");
+  const { isSaved } = await import("./common.js");
+  const s = createGame({ seed: 3 });
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "business", validate), true);
+  for (const bad of [{ v: 1, kind: "business" }, { ...s, months: 7 }, { ...s, staff: 99 }, { ...s, history: [{}] }, { ...s, cash: null }, { ...s, event: { id: "x" } }, { ...s, price: 1e9 }]) {
+    assert.equal(isSaved(bad, "business", validate), false);
+  }
+});

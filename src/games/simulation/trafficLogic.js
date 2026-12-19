@@ -234,6 +234,36 @@ export function outcomeOf(s) {
   return null;
 }
 
+const fin = (n) => typeof n === "number" && Number.isFinite(n);
+
+// Validates untrusted saved data; returns the state or null when it cannot be trusted.
+export function restoreState(saved) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
+  if (typeof saved.grid !== "string" || !Object.hasOwn(GRIDS, saved.grid)) return null;
+  const layout = layoutFor(saved.grid);
+  if (typeof saved.traffic !== "string" || !Object.hasOwn(TRAFFIC, saved.traffic)) return null;
+  if (!fin(saved.duration) || saved.duration < 30 || saved.duration > 300 || !fin(saved.t) || saved.t < 0) return null;
+  for (const k of ["nextEv", "exited", "evServed", "evDelayed", "accidents", "totalWait"]) if (!fin(saved[k])) return null;
+  if (!Number.isInteger(saved.nextId) || saved.nextId < 1) return null;
+  if (!Array.isArray(saved.light) || saved.light.length !== layout.rows) return null;
+  for (const row of saved.light) {
+    if (!Array.isArray(row) || row.length !== layout.cols) return null;
+    for (const l of row) {
+      if (!l || typeof l !== "object" || (l.green !== "H" && l.green !== "V")) return null;
+      if (!fin(l.clearUntil) || !fin(l.lastChange) || !fin(l.manualAt)) return null;
+    }
+  }
+  if (!Array.isArray(saved.spawnIn) || saved.spawnIn.length !== layout.lanes.length || !saved.spawnIn.every(fin)) return null;
+  if (!Array.isArray(saved.cars) || saved.cars.length > 500) return null;
+  for (const c of saved.cars) {
+    if (!c || typeof c !== "object" || !Number.isInteger(c.lane) || c.lane < 0 || c.lane >= layout.lanes.length) return null;
+    if (!fin(c.p) || !fin(c.v) || !fin(c.wait) || !fin(c.wreck)) return null;
+  }
+  if (!Array.isArray(saved.selected) || saved.selected.length !== 2 || !Number.isInteger(saved.selected[0]) || !Number.isInteger(saved.selected[1])) return null;
+  if (saved.selected[0] < 0 || saved.selected[0] >= layout.rows || saved.selected[1] < 0 || saved.selected[1] >= layout.cols) return null;
+  return { ...saved, lights: saved.lights === "manual" ? "manual" : "assist", emergency: saved.emergency !== false };
+}
+
 export function snapshotOf(s) {
   return JSON.parse(JSON.stringify(s));
 }

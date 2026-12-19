@@ -58,6 +58,25 @@ export function createCompany({ industry = "software", difficulty = "normal", qu
   };
 }
 
+const isNum = (n, lo = -1e12, hi = 1e12) => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+
+// Validates untrusted saved data; returns the company or null when it cannot be trusted.
+export function restoreCompany(saved) {
+  if (!isObj(saved)) return null;
+  if (typeof saved.industry !== "string" || !Object.hasOwn(INDUSTRIES, saved.industry)) return null;
+  if (typeof saved.difficulty !== "string" || !Object.hasOwn(LEVELS, saved.difficulty)) return null;
+  if (!isNum(saved.quarters, 4, 1000) || !isNum(saved.quarter, 0, saved.quarters) || !isNum(saved.seed, 0, 2 ** 32)) return null;
+  if (!["cash", "quality", "brand", "price", "marketing"].every((k) => isNum(saved[k]))) return null;
+  if (!isObj(saved.staff) || !Object.keys(DEPARTMENTS).every((d) => isNum(saved.staff[d], 0, MAX_STAFF))) return null;
+  if (saved.project != null && !(isObj(saved.project) && Object.hasOwn(PROJECTS, saved.project.id) && isNum(saved.project.progress, 0))) return null;
+  if (!Array.isArray(saved.rivals) || !saved.rivals.every((r) => isObj(r) && isNum(r.quality) && isNum(r.price, 0.01) && isNum(r.brand))) return null;
+  if (!Array.isArray(saved.history) || !saved.history.every((h) => isObj(h) && ["profit", "cash", "valuation"].every((k) => isNum(h[k])))) return null;
+  if (!Array.isArray(saved.log) || !saved.log.every((l) => typeof l === "string")) return null;
+  if (saved.over != null && (!isObj(saved.over) || typeof saved.over.summary !== "string")) return null;
+  return clone({ ...saved, project: saved.project ?? null, over: saved.over ?? null });
+}
+
 const clone = (s) => JSON.parse(JSON.stringify(s));
 const marketSize = (s, quarter = s.quarter) => INDUSTRIES[s.industry].market * (1 + INDUSTRIES[s.industry].growth) ** quarter;
 const attractiveness = (quality, price, brand, ref) => (Math.max(1, quality) / 50) ** 1.6 * (1 + 0.4 * brand) / (price / ref) ** 2.2;

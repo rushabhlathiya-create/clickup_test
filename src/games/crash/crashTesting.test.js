@@ -74,3 +74,29 @@ test("snapshot round-trips and mid-run snapshots resume at setup", () => {
   const again = create({ saved });
   assert.deepEqual(again.state.config, g.state.config);
 });
+
+test("a finished test round-trips through the compact snapshot", () => {
+  const g = create({ settings: { series: 3 } });
+  g.update(1 / 60, press("action"));
+  for (let i = 0; i < 60 * (APPROACH_TIME + REPLAY_TIME + 0.2); i++) g.update(1 / 60, none);
+  assert.equal(g.state.phase, "result");
+  const snap = JSON.parse(JSON.stringify(g.snapshot()));
+  assert.ok(JSON.stringify(snap).length < 20000);
+  const again = create({ saved: snap });
+  assert.equal(again.state.phase, "result");
+  assert.equal(again.state.tests.length, 1);
+  assert.equal(again.score, g.score);
+});
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { phase: "result", cursor: NaN, total: NaN, config: { vehicle: 5, speedKmh: NaN }, tests: [{ vehicle: "x", speedKmh: NaN }, null, 7], current: { profile: null } };
+  for (const saved of [{}, { garbage: 1 }, nan, { phase: "run", tests: "x" }, { phase: "result" }, [], 3]) {
+    const g = create({ settings: {}, saved });
+    g.update(1 / 60, none);
+    g.update(1 / 60, press("action"));
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score));
+  }
+});

@@ -1,5 +1,5 @@
 // Financial Strategy Game: a personal-finance life simulator played one quarter at a time.
-import { clamp, clone, fail, gauss, note, rngFor, weightedPick } from "./common.js";
+import { allNum, baseValid, clamp, clone, fail, gauss, isInt, isList, isNum, isObj, isStr, note, rngFor, weightedPick } from "./common.js";
 
 export const LIFESTYLES = { frugal: { label: "Frugal", cost: 3600, wellbeing: 45 }, normal: { label: "Comfortable", cost: 4800, wellbeing: 65 }, comfort: { label: "Lavish", cost: 6300, wellbeing: 85 } };
 export const PREMIUM = { health: 300, income: 240 };
@@ -63,7 +63,7 @@ export function createGame({ settings = {}, seed = 1 } = {}) {
   const s = {
     v: 1, kind: "life", seed, difficulty, quarter: 1, quarters: years * 4, cash: 1500, emergency: 500, invest: 0,
     debts: [{ id: 1, name: "Student loan", balance: 15000, rate: 0.05 }], nextDebt: 2, salary: 38000, expenseAdj: 0, lifestyle: "normal",
-    insurance: { health: false, income: false }, plan: { emergency: 30, invest: 40, debt: 20 }, jobLeft: 0, wellbeing: 65, pending: null,
+    insurance: { health: false, income: false }, plan: { emergency: 30, invest: 40, debt: 20 }, jobLeft: 0, jobCovered: false, wellbeing: 65, pending: null,
     fiTarget: DIFFICULTY[difficulty].fi, history: [], eventText: "", over: null, notice: null,
   };
   return s;
@@ -144,6 +144,7 @@ function rollEvents(s) {
     const id = weightedPick(rnd, [["job", s.jobLeft > 0 ? 0 : 1.2], ["medical", 1.5], ["windfall", 1], ["crash", 1], ["repair", 1], ["raise", 1]]);
     if (id === "job") {
       s.jobLeft = rnd.int(2, 3);
+      s.jobCovered = s.insurance.income; // cover is fixed at the moment the job is lost
       s.eventText = `You lost your job for about ${s.jobLeft} quarters.${s.insurance.income ? " Income protection pays 60%." : " You have no income protection."}`;
     } else if (id === "medical") {
       const bill = Math.round(rnd.range(3000, 10000) / 100) * 100;
@@ -170,6 +171,7 @@ function rollEvents(s) {
     const ids = Object.keys(CARDS);
     s.pending = rnd.pick(ids);
   }
+  coverShortfall(s); // bills and repairs must not leave the quarter with negative cash
 }
 
 function coverShortfall(s) {
@@ -194,7 +196,7 @@ export function endQuarter(state) {
   const rnd = rngFor(s.seed, s.quarter, 8);
   const gross = s.salary / 4;
   const net = gross * (1 - TAX);
-  const income = s.jobLeft > 0 ? (s.insurance.income ? net * 0.6 : 0) : net;
+  const income = s.jobLeft > 0 ? (s.jobCovered ? net * 0.6 : 0) : net;
   const premiums = (s.insurance.health ? PREMIUM.health : 0) + (s.insurance.income ? PREMIUM.income : 0);
   const expenses = quarterlyExpenses(s) + premiums;
   let debtPaid = 0;
@@ -213,9 +215,16 @@ export function endQuarter(state) {
   const surplus = Math.max(0, Math.min(income - expenses - debtPaid, s.cash));
   coverShortfall(s);
   if (surplus > 0) {
-    const toEmergency = Math.round((surplus * s.plan.emergency) / 100);
-    const toInvest = Math.round((surplus * s.plan.invest) / 100);
-    let toDebt = Math.round((surplus * s.plan.debt) / 100);
+    // Rounded parts are capped by what is left of the surplus, so rounding can never overdraw cash.
+    let left = Math.floor(surplus);
+    const part = (pct) => {
+      const v = Math.min(left, Math.round((surplus * pct) / 100));
+      left -= v;
+      return v;
+    };
+    const toEmergency = part(s.plan.emergency);
+    const toInvest = part(s.plan.invest);
+    let toDebt = part(s.plan.debt);
     s.cash -= toEmergency + toInvest;
     s.emergency += toEmergency;
     s.invest += toInvest;
@@ -234,6 +243,7 @@ export function endQuarter(state) {
   const target = LIFESTYLES[s.lifestyle].wellbeing;
   s.wellbeing = clamp(Math.round(s.wellbeing + (target - s.wellbeing) * 0.25 - (s.jobLeft > 0 ? 4 : 0)), 0, 100);
   if (s.jobLeft > 0) s.jobLeft -= 1;
+  if (s.jobLeft === 0) s.jobCovered = false;
   s.history.push({ quarter: s.quarter, income: Math.round(income), expenses: Math.round(expenses), interest: Math.round(interest), netWorth: netWorth(s), cashChange: s.cash - before });
   if (cardDebt(s) > CARD_LIMIT) {
     s.over = { completed: false, summary: `Debt spiral in quarter ${s.quarter}: high-interest debt passed ${CARD_LIMIT}.` };
@@ -246,4 +256,21 @@ export function endQuarter(state) {
   s.quarter += 1;
   rollEvents(s);
   return { ...s, notice: s.eventText ? { type: "warn", text: s.eventText } : null };
+}
+
+const YEARS = [7, 10, 15];
+
+// Saved snapshots may be any JSON from the server: accept only a well-formed, still-running life run.
+export function validate(s) {
+  if (!baseValid(s, "life") || !(s.difficulty in DIFFICULTY)) return false;
+  if (!YEARS.some((y) => y * 4 === s.quarters) || !isInt(s.quarter, 1, s.quarters)) return false;
+  if (!isNum(s.cash) || !isNum(s.emergency) || !isNum(s.invest) || s.cash < 0 || s.emergency < 0 || s.invest < 0) return false;
+  if (!isNum(s.salary) || s.salary <= 0 || !isNum(s.expenseAdj) || !isNum(s.fiTarget) || s.fiTarget <= 0 || !isNum(s.wellbeing) || s.wellbeing < 0 || s.wellbeing > 100) return false;
+  if (!isInt(s.nextDebt) || !isList(s.debts, 100) || !s.debts.every((d) => isObj(d) && isInt(d.id) && isStr(d.name) && isNum(d.balance) && d.balance >= 0 && isNum(d.rate) && d.rate >= 0 && d.rate <= 1)) return false;
+  if (!Object.hasOwn(LIFESTYLES, s.lifestyle) || !isObj(s.insurance) || typeof s.insurance.health !== "boolean" || typeof s.insurance.income !== "boolean") return false;
+  if (!isObj(s.plan) || !["emergency", "invest", "debt"].every((k) => isInt(s.plan[k], 0, 100)) || s.plan.emergency + s.plan.invest + s.plan.debt > 100) return false;
+  if (!isInt(s.jobLeft, 0, 3) || (s.jobCovered !== undefined && typeof s.jobCovered !== "boolean")) return false;
+  if (s.pending !== null && !Object.hasOwn(CARDS, s.pending)) return false;
+  if (!isStr(s.eventText ?? "")) return false;
+  return isList(s.history, 100) && s.history.every((h) => allNum(h, ["quarter", "income", "expenses", "interest", "netWorth", "cashChange"]));
 }

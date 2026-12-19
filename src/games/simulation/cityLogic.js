@@ -207,6 +207,21 @@ export function serialize(city) {
   return { ...city, tiles: city.tiles.join(""), event: city.event ? { ...city.event } : null };
 }
 
+const num = (n, lo, hi) => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
+
+// Validates untrusted saved data; returns null when it cannot be trusted (callers start a fresh city).
 export function restore(saved) {
-  return { ...saved, tiles: Array.from(saved.tiles), event: saved.event ? { ...saved.event } : null };
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
+  if (!Object.values(SIZES).some((d) => d.cols === saved.cols && d.rows === saved.rows)) return null;
+  if (typeof saved.tiles !== "string" || saved.tiles.length !== saved.cols * saved.rows || !/^[.~rbhsfpk]+$/.test(saved.tiles)) return null;
+  if (!num(saved.years, 1, 100) || !Number.isInteger(saved.years)) return null;
+  if (!Number.isInteger(saved.month) || !num(saved.month, 0, saved.years * MONTHS_PER_YEAR)) return null;
+  if (!num(saved.pop, 0, 1e6) || !num(saved.budget, -1e7, 1e9) || !num(saved.tax, 0, 20) || !num(saved.targetPop, 1, 1e6)) return null;
+  if (!num(saved.happiness ?? 55, 0, 100) || !num(saved.bankruptMonths ?? 0, 0, 1e4) || !num(saved.lastIncome ?? 0, -1e9, 1e9)) return null;
+  let event = null;
+  if (saved.event) {
+    if (typeof saved.event !== "object" || (saved.event.kind !== "boom" && saved.event.kind !== "recession") || !num(saved.event.monthsLeft, 1, 100)) return null;
+    event = { kind: saved.event.kind, monthsLeft: saved.event.monthsLeft };
+  }
+  return { ...saved, happiness: saved.happiness ?? 55, bankruptMonths: saved.bankruptMonths ?? 0, lastIncome: saved.lastIncome ?? 0, reachedTarget: !!saved.reachedTarget, tiles: Array.from(saved.tiles), event };
 }

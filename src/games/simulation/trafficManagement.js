@@ -2,14 +2,14 @@ import { roundRect, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   BOX_HALF, CAR_LEN, CAR_WID, createState, H, intersectionAt, isGreen, layoutFor, LANE_OFFSET, moveSelection, outcomeOf,
-  scoreOf, snapshotOf, step, strikeLimit, strikesOf, stuckCars, toggleLight, W,
+  restoreState, scoreOf, snapshotOf, step, strikeLimit, strikesOf, stuckCars, toggleLight, W,
 } from "./trafficLogic.js";
 
 // Traffic Management Simulator (canvas): click an intersection (or arrows + Space) to flip its lights.
 export { W, H };
 
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const s = saved?.t != null ? saved : createState({ grid: settings.grid, traffic: settings.traffic, lights: settings.lights, duration: Number(settings.duration) || 90, emergency: settings.emergency !== false, random });
+  const s = restoreState(saved) ?? createState({ grid: settings.grid, traffic: settings.traffic, lights: settings.lights, duration: Number(settings.duration) || 90, emergency: settings.emergency !== false, random });
   const ui = { notice: "", noticeT: 0 };
   const say = (msg) => { ui.notice = msg; ui.noticeT = 2; };
   const game = {

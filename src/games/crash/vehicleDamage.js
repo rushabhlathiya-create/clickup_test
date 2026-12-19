@@ -1,8 +1,8 @@
 import { clamp, createParticles, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
-  applyDamage, boundsRect, clone, collideBodies, crashFx, createCar, damageEffects, damageFx, drawBar, drawBox, drawCar, driveCar,
-  driveInput, health, makeBox, toKmh, vehicleFor, ZONES,
+  applyDamage, boundsRect, collideBodies, crashFx, createCar, damageEffects, damageFx, drawBar, drawBox, drawCar, driveCar,
+  driveInput, health, isNum, isObj, makeBox, overlay, packBody, pickKey, r2, restoreResult, toKmh, unpackBody, VEHICLES, vehicleFor, ZONES,
 } from "./crashKit.js";
 
 // Realistic Vehicle Damage Simulator: drive a hazard course while zone damage degrades your car
@@ -64,7 +64,7 @@ export function newState(settings, random = Math.random) {
   const v = vehicleFor(settings.vehicle);
   const player = createCar(settings.vehicle, START_X, ROAD.y + ROAD.h / 2, 0, { color: v.color });
   player.wheelBias = random() < 0.5 ? -1 : 1;
-  return { player, ...buildCourse(settings.difficulty, random), scale: d.scale, time: 0, bestX: START_X, cleared: 0, kits: 1, repairs: 0, bonus: 0, result: null };
+  return { vehicle: pickKey(VEHICLES, settings.vehicle, "sedan"), difficulty: pickKey(DIFFICULTY, settings.difficulty, "normal"), player, ...buildCourse(settings.difficulty, random), scale: d.scale, time: 0, bestX: START_X, cleared: 0, kits: 1, repairs: 0, bonus: 0, result: null };
 }
 
 export const progress = (s) => clamp((s.bestX - START_X) / (COURSE_LENGTH - START_X), 0, 1);
@@ -133,9 +133,43 @@ export function step(s, dt, ctrl, repair = false) {
   return events;
 }
 
+// Compact save: hazards and pickups as short tuples, rounded floats, no dents beyond a few.
+export function packState(s) {
+  return {
+    vehicle: s.vehicle, difficulty: s.difficulty, time: r2(s.time), bestX: Math.floor(s.bestX * 100) / 100, cleared: s.cleared, kits: s.kits, repairs: s.repairs, bonus: Math.round(s.bonus), result: s.result,
+    wheelBias: s.player.wheelBias, player: packBody(s.player),
+    hazards: s.hazards.map((h) => [h.type, r2(h.x), r2(h.baseY), h.hit ? 1 : 0, h.cleared ? 1 : 0]),
+    pickups: s.pickups.map((k) => [r2(k.x), r2(k.y), k.taken ? 1 : 0]),
+  };
+}
+
+const HAZARD_NAMES = HAZARD_TYPES.map((t) => t.type);
+const COURSE_BOX = { x: [0, COURSE_LENGTH + 400], y: [ROAD.y, ROAD.y + ROAD.h] };
+
+export function restoreState(saved, settings, random) {
+  const s = newState(isObj(saved) ? { ...settings, vehicle: pickKey(VEHICLES, saved.vehicle, "sedan"), difficulty: pickKey(DIFFICULTY, saved.difficulty, "normal") } : settings, random);
+  if (!isObj(saved)) return s;
+  unpackBody(s.player, saved.player, COURSE_BOX);
+  if (saved.wheelBias === 1 || saved.wheelBias === -1) s.player.wheelBias = saved.wheelBias;
+  const hazards = Array.isArray(saved.hazards) ? saved.hazards.slice(0, 80).filter((h) => Array.isArray(h) && HAZARD_NAMES.includes(h[0]) && isNum(h[1]) && isNum(h[2])) : [];
+  if (hazards.length) {
+    s.hazards = hazards.map(([type, x, y, hit, cleared]) => {
+      const h = makeHazard(type, Math.max(0, Math.min(COURSE_LENGTH + 400, x)), () => 0.5);
+      h.baseY = h.y = Math.max(ROAD.y, Math.min(ROAD.y + ROAD.h, y));
+      h.hit = hit === 1; h.cleared = cleared === 1;
+      return h;
+    });
+    s.pickups = (Array.isArray(saved.pickups) ? saved.pickups.slice(0, 40) : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1]))
+      .map((k) => ({ x: Math.max(0, Math.min(COURSE_LENGTH + 400, k[0])), y: Math.max(ROAD.y, Math.min(ROAD.y + ROAD.h, k[1])), taken: k[2] === 1 }));
+  }
+  overlay(s, saved, { time: [0, 1e5], bestX: [START_X, COURSE_LENGTH + 400], cleared: [0, 1000, true], kits: [0, MAX_KITS, true], repairs: [0, 1000, true], bonus: [0, 1e5, true] });
+  s.result = restoreResult(saved.result);
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const particles = createParticles(240);
-  const s = saved ?? newState(settings, random);
+  const s = restoreState(saved, settings, random);
   const game = {
     level: 1,
     over: s.result ?? null,
@@ -147,7 +181,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       { label: "Repair kits", value: s.kits },
       { label: "Course", value: `${Math.round(progress(s) * 100)}%` },
     ],
-    snapshot: () => clone(s),
+    snapshot: () => packState(s),
     update(dt, input) {
       if (game.over) return;
       const events = step(s, dt, { ...driveInput(input.down), boost: false }, input.pressed?.extra);

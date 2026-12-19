@@ -1,13 +1,13 @@
 import { memo, useMemo, useState } from "react";
-import { CARDS, LIFESTYLES, PREMIUM, cardDebt, choose, createGame, debtTotal, emergencyMonths, endQuarter, lifeScore, netWorth, quarterlyExpenses, resilience, setLifestyle, setPlan, toggleInsurance, transfer } from "./lifeLogic.js";
+import { CARDS, LIFESTYLES, PREMIUM, cardDebt, choose, createGame, debtTotal, emergencyMonths, endQuarter, lifeScore, netWorth, quarterlyExpenses, resilience, setLifestyle, setPlan, toggleInsurance, transfer, validate } from "./lifeLogic.js";
 import { isSaved, money, newSeed } from "./common.js";
 import { Frame, LineChart, Meter, Panel, Slider } from "./parts.jsx";
 import useUiGame from "./useUiGame.js";
 
-function LifeGame({ settings, saved, onScore, onSnapshot, onFinish }) {
+function LifeGame({ settings, saved, paused, onScore, onSnapshot, onFinish }) {
   const { state: s, act } = useUiGame({
-    init: () => (isSaved(saved, "life") ? saved : createGame({ settings, seed: newSeed() })),
-    scoreOf: lifeScore, levelOf: (x) => x.quarter, onScore, onSnapshot, onFinish,
+    init: () => (isSaved(saved, "life", validate) ? saved : createGame({ settings, seed: newSeed() })),
+    scoreOf: lifeScore, levelOf: (x) => x.quarter, paused, onScore, onSnapshot, onFinish,
   });
   const [amount, setAmount] = useState(500);
   const worth = netWorth(s);

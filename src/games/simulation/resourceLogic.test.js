@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  apply, BUILDINGS, createColony, defenceOf, foodNeed, housing, idleWorkers, projection, raidStrength, scoreOf, STARVE_LIMIT,
+  apply, BUILDINGS, createColony, defenceOf, foodNeed, housing, idleWorkers, projection, raidStrength, restoreColony, scoreOf, STARVE_LIMIT,
 } from "./resourceLogic.js";
 
 const make = (extra = {}) => createColony({ days: 30, difficulty: "normal", start: "standard", events: false, seed: 9, ...extra });
@@ -152,4 +152,23 @@ test("state survives a JSON round trip mid-run", () => {
   for (let i = 0; i < 6; i++) s = next(s);
   const copy = JSON.parse(JSON.stringify(s));
   assert.deepEqual(next(copy), next(s));
+});
+
+test("restoreColony rejects garbage and partial saves", () => {
+  const good = JSON.parse(JSON.stringify(make()));
+  assert.ok(restoreColony(good));
+  for (const g of [null, 1, "x", [], {}, { buildings: {} }]) assert.equal(restoreColony(g), null);
+  for (const bad of [{ res: null }, { res: { wood: NaN } }, { jobs: undefined }, { active: {} }, { log: undefined }, { difficulty: "x" }, { day: NaN }, { pop: -3 }, { buildings: { farm: "1" } }, { warning: "meteor" }]) {
+    assert.equal(restoreColony({ ...good, ...bad }), null, JSON.stringify(bad));
+  }
+});
+
+test("starvation never leaves more workers assigned than colonists", () => {
+  let s = make();
+  s.res.food = 0;
+  s.pop = 6;
+  s.jobs = { farm: 3, lumber: 3, quarry: 0, smithy: 0 };
+  s = next(s);
+  assert.ok(s.pop < 6);
+  assert.ok(Object.values(s.jobs).reduce((a, b) => a + b, 0) <= s.pop);
 });

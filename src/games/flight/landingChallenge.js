@@ -2,7 +2,7 @@ import { clamp, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   H, W, agl, bannerText, cameraFor, createFlight, createFx, createTerrain, cycleFlaps, drawAircraft, drawInstruments, drawWorld, explode, flightHud,
-  getAircraft, getWeather, readControls, stepFlight, toScreen, toggleGear, zoomFor,
+  aircraftId, finite, getAircraft, getWeather, isObj, list, oneOf, readControls, sanitizeFlight, sanitizeTerrainDef, str, stepFlight, toScreen, toggleGear, zoomFor, WEATHER,
 } from "./flightKit.js";
 
 // Aircraft Landing Challenge: fly the 3 degree glide slope, flare and land on a runway or an arrested carrier deck.
@@ -12,6 +12,8 @@ export const DECK_LEN = 330, DECK_Y = 20, WIRES = { from: 50, to: 150, aim: 100 
 export const MAX_LIVES = 3;
 const APP_THROTTLE = { light: 0.59, airliner: 0.26, fighter: 0.38, cargo: 0.48, glider: 0.09 };
 const RESULT_PAUSE = 2.4;
+const PHASES = ["approach", "rollout", "result", "fail"];
+const VENUES = ["runway", "carrier", "mixed"];
 
 export const venueFor = (setting, round) => (setting === "carrier" ? "carrier" : setting === "mixed" ? (round % 2 === 0 ? "carrier" : "runway") : "runway");
 export const approachDistance = (ac) => Math.max(2200, Math.round(ac.vApp * 40));
@@ -56,7 +58,11 @@ export function startRound(s, settings, ac, random) {
 
 export function initState(settings, random) {
   const ac = getAircraft(settings.aircraft);
-  const s = { round: 1, lives: MAX_LIVES, total: 0, goArounds: 0, roundScores: [], message: "", time: 0 };
+  // Aircraft / weather / venue / rounds are part of the run: a restored run keeps them whatever the live settings say.
+  const s = {
+    aircraft: ac.id, weather: Object.hasOwn(WEATHER, settings.weather) ? settings.weather : "clear", venue: oneOf(settings.venue, VENUES, "runway"),
+    rounds: clamp(Math.round(Number(settings.rounds) || 5), 3, 8), round: 1, lives: MAX_LIVES, total: 0, goArounds: 0, roundScores: [], message: "", time: 0,
+  };
   startRound(s, settings, ac, random);
   return s;
 }
@@ -72,10 +78,36 @@ export function scoreTouchdown(ac, layout, touch, round, goArounds = 0) {
   return { accuracy, sink, attitude, bonus, penalty, total: Math.max(0, accuracy + sink + attitude + bonus - penalty) };
 }
 
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh run. Saved aircraft/weather/venue/rounds win over live settings.
+export function restoreState(saved, settings, random) {
+  if (!isObj(saved) || !isObj(saved.layout)) return initState(settings, random);
+  const ac = getAircraft(aircraftId(saved.aircraft, settings.aircraft));
+  const f = sanitizeFlight(saved.f, ac);
+  const terrainDef = sanitizeTerrainDef(saved.terrainDef, ["sea", "flat"]);
+  const Ly = saved.layout;
+  const phase = oneOf(saved.phase, PHASES, null);
+  if (!f || !terrainDef || !phase || !["x0", "x1", "y0", "aim"].every((k) => Number.isFinite(Ly[k]))) return initState(settings, random);
+  const T = isObj(saved.touch) ? saved.touch : null;
+  const touch = T && Number.isFinite(T.x) && Number.isFinite(T.vn) && Number.isFinite(T.tilt)
+    ? { x: clamp(T.x, -1e7, 1e7), vn: clamp(T.vn, -100, 100), tilt: clamp(T.tilt, -10, 10), damage: finite(T.damage, 0, 0, 1e5), speed: finite(T.speed, 0, 0, 2000), surface: oneOf(T.surface, ["runway", "deck", "ground", "water", "building"], "runway") } : null;
+  if ((phase === "rollout" || phase === "result") && !touch) return initState(settings, random);
+  const B = isObj(saved.breakdown) ? saved.breakdown : null;
+  const settingsOf = { weather: Object.hasOwn(WEATHER, saved.weather) ? saved.weather : "clear", venue: oneOf(saved.venue, VENUES, oneOf(settings.venue, VENUES, "runway")) };
+  const layout = { venue: oneOf(Ly.venue, ["runway", "carrier"], "runway"), seed: finite(Ly.seed, 1, -1e9, 1e9), x0: clamp(Ly.x0, -1e7, 1e7), x1: clamp(Ly.x1, -1e7, 1e7), y0: clamp(Ly.y0, -1e4, 1e5), aim: clamp(Ly.aim, -1e7, 1e7), terrainDef };
+  return {
+    aircraft: ac.id, ...settingsOf, rounds: Math.round(finite(saved.rounds, clamp(Math.round(Number(settings.rounds) || 5), 3, 8), 3, 8)),
+    round: Math.round(finite(saved.round, 1, 1, 8)), lives: Math.round(finite(saved.lives, 1, 0, MAX_LIVES)), total: finite(saved.total, 0, 0, 12000), goArounds: Math.round(finite(saved.goArounds, 0, 0, 100)),
+    roundScores: list(saved.roundScores, 8, (v) => (Number.isFinite(v) ? clamp(v, 0, 2000) : null)), message: str(saved.message, ""), time: finite(saved.time, 0, 0, 1e7),
+    layout, terrainDef, wind: finite(saved.wind, 0, -60, 60), turbulence: finite(saved.turbulence, 0, 0, 2), f, phase, touch, arrested: saved.arrested === true,
+    pause: finite(saved.pause, 0, 0, 10), failReason: saved.failReason === null ? null : str(saved.failReason, null), t: finite(saved.t, 0, 0, 1e7),
+    breakdown: B ? { accuracy: finite(B.accuracy, 0, 0, 1000), sink: finite(B.sink, 0, 0, 1000), attitude: finite(B.attitude, 0, 0, 1000), bonus: finite(B.bonus, 0, 0, 1000), penalty: finite(B.penalty, 0, 0, 1e5), total: finite(B.total, 0, 0, 3000) } : null,
+  };
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const ac = getAircraft(settings.aircraft);
-  const rounds = clamp(Math.round(Number(settings.rounds) || 5), 3, 8);
-  const s = saved ?? initState(settings, random);
+  const s = saved ? restoreState(saved, settings, random) : initState(settings, random);
+  const ac = getAircraft(s.aircraft);
+  const rounds = s.rounds;
   const fx = createFx();
   let terrain = createTerrain(s.terrainDef), terrainFor = s.terrainDef;
   const currentTerrain = () => {
@@ -101,11 +133,11 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
     snapshot: () => JSON.parse(JSON.stringify(s)),
     update(dt, input) {
       if (game.over) return;
-      step(s, dt, readControls(input), ac, { terrain: currentTerrain(), wind: s.wind, turbulence: s.turbulence, seed: s.terrainDef.seed }, random, fx, game, settings, rounds);
+      step(s, dt, readControls(input), ac, { terrain: currentTerrain(), wind: s.wind, turbulence: s.turbulence, seed: s.terrainDef.seed }, random, fx, game, s, rounds);
       fx.update(dt);
     },
     render(ctx) {
-      drawFrame(ctx, s, ac, currentTerrain(), fx, getWeather(settings.weather));
+      drawFrame(ctx, s, ac, currentTerrain(), fx, getWeather(s.weather));
     },
   };
   return game;

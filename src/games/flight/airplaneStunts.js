@@ -2,7 +2,7 @@ import { clamp, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   H, W, agl, bannerText, cameraFor, createFlight, createFx, createTerrain, drawAircraft, drawInstruments, drawWorld, explode, flightHud,
-  getAircraft, readControls, smokePuff, startRoll, stepFlight, toScreen, zoomFor,
+  AIRCRAFT, aircraftId, finite, getAircraft, isObj, list, oneOf, readControls, sanitizeFlight, sanitizeTerrainDef, smokePuff, startRoll, stepFlight, str, toScreen, zoomFor,
 } from "./flightKit.js";
 
 // Airplane Stunt Simulator: loops, barrel rolls, inverted flight, low flying, rings and bridges - chained into combos against a clock.
@@ -11,6 +11,18 @@ export const DURATIONS = { 90: 90, 120: 120, 180: 180 };
 export const RING_R = 55, BRIDGE_HALF = 120, COMBO_WINDOW = 6, MAX_MULT = 5;
 export const POINTS = { ring: 100, bridge: 250, loop: 300, roll: 120, invertedPerSec: 30, lowPerSec: 25 };
 const END_DELAY = 2;
+// Barrel rolls pay combo-multiplied points, so they are limited to one per ROLL_COOLDOWN seconds (measured from the start of the roll).
+export const ROLL_COOLDOWN = 4;
+
+// Upper bound on points per second, summed over every source at its physical maximum (top multiplier, fastest loop / fastest course).
+// The catalog's maxScorePerSecond must stay above this.
+export function maxScoreRate() {
+  const acs = Object.values(AIRCRAFT);
+  const loopTime = Math.min(...acs.map((a) => (Math.PI * 2 * 0.97) / (a.pitchRate * 1.3)));
+  const objectTime = Math.min(...acs.map((a) => spacingFor(a) / (a.top * a.boostMul)));
+  return (POINTS.roll * MAX_MULT) / ROLL_COOLDOWN + (POINTS.loop * MAX_MULT) / loopTime + POINTS.invertedPerSec * MAX_MULT + POINTS.lowPerSec * MAX_MULT
+    + (Math.max(POINTS.ring, POINTS.bridge) * MAX_MULT) / objectTime;
+}
 
 const hash = (n) => { const v = Math.sin(n * 91.7 + 17.3) * 43758.5453; return v - Math.floor(v); };
 export const spacingFor = (ac) => clamp(Math.round(ac.cruise * 4), 650, 1000);
@@ -37,6 +49,7 @@ export function initState(settings, random) {
   const duration = DURATIONS[settings.duration] ?? 120;
   const f = createFlight(ac, { x: 0, y: terrain.floorAt(0) + 260, speed: ac.cruise, throttle: 0.7, gearDown: false });
   return {
+    aircraft: ac.id, scene: Object.hasOwn(SCENES, settings.scene) ? settings.scene : "sea", rollCd: 0,
     f, terrainDef, seed, time: 0, timeLeft: duration, duration, points: 0, combo: 0, comboT: 0, bestCombo: 0, nextIdx: 0, rings: 0, bridges: 0, loops: 0, rolls: 0,
     loopAcc: 0, prevPitch: f.pitch, prevX: f.x, under: null, trail: [], trailT: 0, popups: [], endT: null, outcome: null,
   };
@@ -67,10 +80,33 @@ export function trackLoop(s, dt) {
 
 export const inBridgeDeck = (b, f) => Math.abs(f.x - b.x) <= BRIDGE_HALF + 6 && f.y > b.deckY - 14 && f.y < b.deckY + 8;
 
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh run. Saved aircraft/scene win over live settings.
+export function restoreState(saved, settings, random) {
+  if (!isObj(saved)) return initState(settings, random);
+  const ac = getAircraft(aircraftId(saved.aircraft, settings.aircraft ?? "fighter"));
+  const f = sanitizeFlight(saved.f, ac);
+  const terrainDef = sanitizeTerrainDef(saved.terrainDef, ["sea", "hills", "mountains"]);
+  if (!f || !terrainDef || !Number.isFinite(saved.seed)) return initState(settings, random);
+  const int = (v, def, hi) => Math.round(finite(v, def, 0, hi));
+  const U = isObj(saved.under) ? saved.under : null;
+  const duration = oneOf(saved.duration, [90, 120, 180], 120);
+  return {
+    aircraft: ac.id, scene: Object.hasOwn(SCENES, saved.scene) ? saved.scene : Object.hasOwn(SCENES, settings.scene) ? settings.scene : "sea", rollCd: finite(saved.rollCd, 0, 0, ROLL_COOLDOWN),
+    f, terrainDef, seed: clamp(saved.seed, -1e9, 1e9), time: finite(saved.time, 0, 0, 1e7), timeLeft: finite(saved.timeLeft, duration, -10, 180), duration,
+    points: finite(saved.points, 0, 0, 150000), combo: int(saved.combo, 0, 1e5), comboT: finite(saved.comboT, 0, 0, COMBO_WINDOW), bestCombo: int(saved.bestCombo, 0, 1e5), nextIdx: int(saved.nextIdx, 0, 1e5),
+    rings: int(saved.rings, 0, 1e5), bridges: int(saved.bridges, 0, 1e5), loops: int(saved.loops, 0, 1e5), rolls: int(saved.rolls, 0, 1e5),
+    loopAcc: finite(saved.loopAcc, 0, -20, 20), prevPitch: finite(saved.prevPitch, f.pitch, -10, 10), prevX: finite(saved.prevX, f.x, -1e7, 1e7),
+    under: U && Number.isFinite(U.i) ? { i: Math.round(clamp(U.i, 0, 1e5)), below: U.below === true, hit: U.hit === true } : null,
+    trail: list(saved.trail, 140, (p) => (isObj(p) && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: clamp(p.x, -1e7, 1e7), y: clamp(p.y, -1e4, 1e5) } : null)),
+    trailT: finite(saved.trailT, 0, -10, 10), popups: list(saved.popups, 3, (p) => (isObj(p) ? { text: str(p.text, "", 40), t: finite(p.t, 0, 0, 10) } : null)),
+    endT: saved.endT === null ? null : finite(saved.endT, null, 0, 60), outcome: oneOf(saved.outcome, ["crash", "time"], null),
+  };
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const ac = getAircraft(settings.aircraft ?? "fighter");
-  const scene = SCENES[settings.scene] ?? SCENES.sea;
-  const s = saved ?? initState(settings, random);
+  const s = saved ? restoreState(saved, settings, random) : initState(settings, random);
+  const ac = getAircraft(s.aircraft);
+  const scene = SCENES[s.scene] ?? SCENES.sea;
   const terrain = createTerrain(s.terrainDef);
   const fx = createFx();
   const env = { terrain, wind: 0, turbulence: 0.1, seed: s.seed };
@@ -109,9 +145,9 @@ export function step(s, dt, ctl, ac, env, random, fx, game, smoke = true) {
   for (const p of s.popups) p.t -= dt;
   s.popups = s.popups.filter((p) => p.t > 0);
 
+  s.rollCd = Math.max(0, (s.rollCd ?? 0) - dt);
   if (ctl.actionPressed) startRoll(f, 1, false);
-  if (ctl.extraPressed) startRoll(f, 1, true);
-  if (ctl.extra2Pressed) startRoll(f, -1, true);
+  if (s.rollCd <= 0 && (ctl.extraPressed || ctl.extra2Pressed) && startRoll(f, ctl.extraPressed ? 1 : -1, true)) s.rollCd = ROLL_COOLDOWN;
   s.prevX = f.x;
   const events = stepFlight(f, ac, dt, ctl, env);
   for (const e of events) {

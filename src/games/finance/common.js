@@ -39,5 +39,24 @@ export const pct = (v, digits = 1) => `${(v * 100).toFixed(digits)}%`;
 
 export const newSeed = () => (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
 
-// Accept a saved snapshot only if it is a plain object produced by this game's logic.
-export const isSaved = (saved, kind) => Boolean(saved && typeof saved === "object" && saved.v === 1 && saved.kind === kind);
+// Saved snapshots come from the server and may be any JSON, so every game supplies a validate(saved) that
+// checks types, ranges and cross-references. A snapshot is accepted only if that validator returns true.
+export const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+export const isNum = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1e12;
+export const isInt = (v, lo = 0, hi = 1e9) => Number.isInteger(v) && v >= lo && v <= hi;
+export const isStr = (v) => typeof v === "string" && v.length <= 500;
+export const isList = (v, max = 500) => Array.isArray(v) && v.length <= max;
+export const allNum = (o, keys) => isObj(o) && keys.every((k) => isNum(o[k]));
+// Fields every finance snapshot shares: version/kind, seed, a still-running run and a well-formed notice.
+export const baseValid = (s, kind) => isObj(s) && s.v === 1 && s.kind === kind && isInt(s.seed, 0, 0xffffffff) && s.over === null
+  && (s.notice === null || (isObj(s.notice) && isStr(s.notice.type) && isStr(s.notice.text)));
+
+export const isSaved = (saved, kind, validate) => {
+  if (!saved || typeof saved !== "object" || saved.v !== 1 || saved.kind !== kind) return false;
+  if (!validate) return false;
+  try {
+    return validate(saved) === true;
+  } catch {
+    return false;
+  }
+};

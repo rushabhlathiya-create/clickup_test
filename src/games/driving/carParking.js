@@ -1,5 +1,6 @@
 import { clamp, polygonsOverlap, rectCorners, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
+import { isNum, isObj, overlay, pickKey } from "./restore.js";
 
 // Car Parking Simulator: low-speed bicycle-model car (steering angle, reverse, handbrake), five levels.
 // Park fully inside the bay, aligned and nearly stopped, before time runs out. Collisions cost points.
@@ -123,11 +124,32 @@ export function createState(v, diff) {
   return s;
 }
 
-export function create({ settings = {}, saved }) {
-  const v = VEHICLES[settings.vehicle] ?? VEHICLES.compact;
-  const diff = DIFFICULTY[settings.difficulty] ?? DIFFICULTY.normal;
+// Validates a save on top of a fresh state. The vehicle and difficulty keys travel with the save so a resumed run
+// is rebuilt with the settings it was played with, not whatever the settings are now.
+export function restoreState(saved, vehicleKey, difficultyKey) {
+  const s = createState(VEHICLES[vehicleKey], DIFFICULTY[difficultyKey]);
+  s.vehicle = vehicleKey;
+  s.difficulty = difficultyKey;
+  if (!isObj(saved)) return s;
+  if (isNum(saved.levelIndex)) startLevel(s, clamp(Math.round(saved.levelIndex), 0, LEVEL_COUNT - 1), VEHICLES[vehicleKey], DIFFICULTY[difficultyKey]);
+  overlay(s, saved, {
+    score: [0, 1e6, true], totalHits: [0, 1e4, true], cleared: [0, LEVEL_COUNT, true], timeLeft: [0, 300],
+    hits: [0, 100, true], hold: [0, HOLD_TIME], hitCool: [0, 1], banner: [0, 2],
+  });
+  if (isObj(saved.car)) overlay(s.car, saved.car, { x: [0, W], y: [0, H], angle: [-Math.PI, Math.PI], speed: [-150, 150], steer: [-1, 1] });
+  if (typeof saved.bannerText === "string") s.bannerText = saved.bannerText.slice(0, 60);
+  if (Array.isArray(saved.levelScores)) s.levelScores = saved.levelScores.filter(isNum).slice(0, LEVEL_COUNT).map((n) => Math.max(0, Math.min(1e5, n)));
+  return s;
+}
+
+export function create({ settings = {}, saved } = {}) {
+  const live = isObj(saved) ? saved : {};
+  const vehicleKey = pickKey(VEHICLES, live.vehicle, pickKey(VEHICLES, settings.vehicle, "compact"));
+  const difficultyKey = pickKey(DIFFICULTY, live.difficulty, pickKey(DIFFICULTY, settings.difficulty, "normal"));
+  const v = VEHICLES[vehicleKey];
+  const diff = DIFFICULTY[difficultyKey];
   const sensors = settings.sensors !== false;
-  const s = saved ?? createState(v, diff);
+  const s = restoreState(saved, vehicleKey, difficultyKey);
   const game = {
     over: null,
     state: s,

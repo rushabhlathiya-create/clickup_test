@@ -1,7 +1,8 @@
 import { clamp, lerp, roundRect, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import { BARRIERS, runCrashTest, TEST_VEHICLES } from "./crashPhysics.js";
-import { clone, numSetting } from "./crashKit.js";
+import { isObj, overlay, restoreResult } from "./crashKit.js";
+import { numSetting } from "./crashKit.js";
 
 // Crash Testing Simulator: pick a vehicle, a barrier and an impact speed, run the test and read the physics:
 // crush, deceleration, dummy injury criteria and a safety rating. Finish a series with a passing average to win.
@@ -29,6 +30,34 @@ export function newState(settings = {}) {
     },
     total: Math.round(numSetting(settings.series, 3, 1, 8)), tests: [], current: null, points: 0, result: null,
   };
+}
+
+const asConfig = (c) => ({
+  vehicle: VEHICLE_KEYS.includes(c?.vehicle) ? c.vehicle : "sedan", barrier: BARRIER_KEYS.includes(c?.barrier) ? c.barrier : "wall",
+  speedKmh: Math.round(numSetting(c?.speedKmh, 55, SPEED_MIN, SPEED_MAX) / SPEED_STEP) * SPEED_STEP,
+  seatbelt: c?.seatbelt !== false, airbag: c?.airbag !== false,
+});
+
+// Compact save: finished tests are stored as their configs (crash tests are deterministic) and re-run on restore.
+export function packState(s) {
+  return {
+    phase: s.phase === "result" ? "result" : "setup", cursor: s.cursor, total: s.total, config: s.config, result: s.result,
+    tests: s.tests.map((t) => ({ vehicle: t.vehicle, barrier: t.barrier, speedKmh: t.speedKmh, seatbelt: t.seatbelt, airbag: t.airbag })),
+  };
+}
+
+export function restoreState(saved, settings) {
+  const s = newState(settings);
+  if (!isObj(saved)) return s;
+  s.config = asConfig(isObj(saved.config) ? saved.config : s.config);
+  overlay(s, saved, { cursor: [0, ROWS.length - 1, true], total: [1, 8, true] });
+  if (Array.isArray(saved.tests)) {
+    s.tests = saved.tests.slice(0, s.total).filter(isObj).map((t) => runCrashTest(asConfig(t)));
+    s.points = s.tests.reduce((a, t) => a + t.points, 0);
+  }
+  if (saved.phase === "result" && s.tests.length) { s.phase = "result"; s.current = s.tests[s.tests.length - 1]; s.t = APPROACH_TIME + REPLAY_TIME; }
+  s.result = restoreResult(saved.result);
+  return s;
 }
 
 // Changes the highlighted setup row by one step in direction dir (+1 / -1).
@@ -87,7 +116,7 @@ export function step(s, dt, input) {
 }
 
 export function create({ settings = {}, saved } = {}) {
-  const s = saved ?? newState(settings);
+  const s = restoreState(saved, settings);
   const game = {
     level: 1,
     over: s.result ?? null,
@@ -97,7 +126,7 @@ export function create({ settings = {}, saved } = {}) {
       { label: "Test", value: `${Math.min(s.tests.length + (s.phase === "result" ? 0 : 1), s.total)}/${s.total}` },
       { label: "Avg rating", value: s.tests.length ? seriesSummary(s.tests).avgRating : "-" },
     ],
-    snapshot: () => clone(s.phase === "run" ? { ...s, phase: "setup", current: null, t: 0 } : s),
+    snapshot: () => packState(s),
     update(dt, input) {
       if (game.over) return;
       step(s, dt, input);

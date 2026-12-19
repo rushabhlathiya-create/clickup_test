@@ -100,3 +100,28 @@ test("snapshot resumes from the checkpoint with score and lives intact", () => {
   assert.deepEqual(again.course.points, g.course.points);
   assert.equal(again.score >= 0, true);
 });
+
+test("rolling slowly off a lip still leaves the ground and costs a life instead of dropping into the pit", () => {
+  const s = newState({ lives: 3 }, createRandom(1));
+  const j = course.jumps[0];
+  Object.assign(s, { x: j.lipX - 10, y: j.lipY - 14, speed: 25, checkpoint: j.start - 100 });
+  const events = [];
+  // Feather the throttle against the brake so the car creeps over the lip below the take-off speed.
+  for (let i = 0; i < 900 && !events.some((e) => e.type === "crash"); i++) {
+    events.push(...step(s, 1 / 60, { throttle: s.speed < 25 ? 1 : 0, brake: s.speed >= 25, rot: 0, boost: false }, course));
+  }
+  assert.ok(events.some((e) => e.type === "takeoff"), "takes off");
+  assert.ok(events.some((e) => e.type === "crash") && s.lives === 2);
+});
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { vehicle: "x", seed: NaN, x: NaN, y: NaN, lives: NaN, checkpoint: Infinity, lastTrick: { label: 5 }, result: { completed: 1 } };
+  for (const saved of [{}, { garbage: 1 }, nan, { x: 1e12, checkpoint: -5, difficulty: "nope" }, [], 4]) {
+    const g = create({ settings: {}, saved, random: createRandom(2) });
+    g.update(1 / 60, { down: { up: true } });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score) && Number.isFinite(g.state.x) && Number.isFinite(g.state.y));
+  }
+});

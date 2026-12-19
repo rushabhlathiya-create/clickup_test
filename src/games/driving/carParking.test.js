@@ -101,3 +101,27 @@ test("parking sensors report clearance and snapshots round-trip", () => {
   assert.equal(createState(v, DIFFICULTY.normal).levelIndex, 0);
   step(again.state, 1 / 60, {}, v, DIFFICULTY.normal, { over: null });
 });
+
+test("a restored run keeps the saved vehicle and difficulty instead of the live settings", () => {
+  const g = create({ settings: { vehicle: "van", difficulty: "hard" } });
+  run(g, 20, { up: true });
+  const snap = JSON.parse(JSON.stringify(g.snapshot()));
+  assert.equal(snap.vehicle, "van");
+  assert.equal(snap.difficulty, "hard");
+  const again = create({ settings: { vehicle: "compact", difficulty: "easy" }, saved: snap });
+  assert.equal(again.state.vehicle, "van");
+  assert.equal(again.state.difficulty, "hard");
+  assert.equal(again.hud()[1].value, `${snap.hits}/${DIFFICULTY.hard.maxHits}`);
+});
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { vehicle: "x", levelIndex: 99, car: { x: NaN, y: "a" }, timeLeft: NaN, hits: NaN, levelScores: "no", banner: 1e9 };
+  for (const saved of [{}, { garbage: 1 }, nan, { car: 5, levelIndex: -3 }, [], 4]) {
+    const g = create({ settings: {}, saved });
+    run(g, 3, { up: true });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score) && Number.isFinite(g.state.timeLeft) && g.state.car && Number.isFinite(g.state.car.x));
+  }
+});

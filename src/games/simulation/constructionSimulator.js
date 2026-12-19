@@ -24,8 +24,8 @@ export function pieceAtPanel(px, py) {
 const inInspect = (px, py) => px >= INSPECT.x && px <= INSPECT.x + INSPECT.w && py >= INSPECT.y && py <= INSPECT.y + INSPECT.h;
 
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const s = saved?.project?.cells ? restore(saved.project) : createProject({ crane: settings.crane, difficulty: settings.difficulty, contracts: Number(settings.contracts) || 3 });
-  const ui = { piece: saved?.tool ?? "S", cursor: { x: 12, level: 1 }, hover: null, lastPaint: -1, message: "", messageT: 0, afterT: 0, particles: createParticles(200) };
+  const s = (saved?.project ? restore(saved.project) : null) ?? createProject({ crane: settings.crane, difficulty: settings.difficulty, contracts: Number(settings.contracts) || 3 });
+  const ui = { piece: PIECE_ORDER.includes(saved?.tool) ? saved.tool : "S", cursor: { x: 12, level: 1 }, hover: null, lastPaint: -1, message: "", messageT: 0, afterT: s.done ? 3 : 0, particles: createParticles(200) };
   const say = (m) => { ui.message = m; ui.messageT = 2.4; };
   const attempt = (x, level) => {
     const r = placeAt(s, ui.piece, x, level);
@@ -55,7 +55,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       ui.messageT = Math.max(0, ui.messageT - dt);
       ui.particles.update(dt);
       const p = input.pointer;
-      const hover = p.inside === false ? null : cellFromPoint(p.x, p.y);
+      const hover = p.clicked || p.down || p.inside !== false ? cellFromPoint(p.x, p.y) : null;
       ui.hover = hover;
       if (input.pressed.extra) ui.piece = PIECE_ORDER[(PIECE_ORDER.indexOf(ui.piece) + 1) % PIECE_ORDER.length];
       if (input.pressed.left) ui.cursor.x = clamp(ui.cursor.x - 1, 0, COLS - 1);

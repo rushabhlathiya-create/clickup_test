@@ -69,6 +69,8 @@ const MAX_LEVEL = 12;
 const MAX_DISTANCE = 1_000_000;
 const MAX_METRES_PER_SEC = 67;
 const DISTANCE_SLACK = 100;
+const DURATION_SLACK = 5;
+const MAX_PROGRESS_SECONDS = 6 * 60 * 60;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PERIODS = { all: null, week: 7, day: 1 };
 
@@ -132,6 +134,10 @@ game.post(
       );
       if (distance > Math.max(secs, 0) * MAX_METRES_PER_SEC + DISTANCE_SLACK) {
         throw new HttpError(400, "distance is not achievable in the elapsed time.");
+      }
+      // Reported play time can't exceed the time since the previous submission (or account creation).
+      if (durationSec !== null && durationSec > Math.max(secs, 0) + DURATION_SLACK) {
+        throw new HttpError(400, "durationSec is longer than the elapsed time.");
       }
       const [ins] = await c.execute("INSERT INTO scores (user_id, game_id, score, level, distance, run_id, played_at, duration_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
         req.user.id, req.game.id, score, level, distance, runId, playedAt, durationSec,
@@ -286,11 +292,26 @@ game.get(
 game.put(
   "/progress",
   wrap(async (req, res) => {
-    const state = cleanProgress(req.game, isObj(req.body) ? req.body.state : null);
+    const b = isObj(req.body) ? req.body : {};
+    const state = cleanProgress(req.game, b.state);
+    let playedSeconds = 0;
+    if (req.game.config.scoring !== "distance") {
+      // Session games only save progress while a run is active: a save that arrives after the run finished
+      // (a slow autosave) must not resurrect it.
+      const [act] = await getPool().execute(
+        `SELECT carried_seconds, TIMESTAMPDIFF(SECOND, started_at, UTC_TIMESTAMP(3)) AS wall
+           FROM game_sessions WHERE user_id = ? AND game_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`,
+        [req.user.id, req.game.id]
+      );
+      if (!act.length) return res.json({ ok: true, ignored: true });
+      // Play time is bounded by what the server saw, so it can't be used to widen the score cap.
+      const claimed = b.playedSeconds === undefined ? 0 : uint(Math.round(b.playedSeconds), "playedSeconds", MAX_PROGRESS_SECONDS);
+      playedSeconds = Math.min(claimed, act[0].carried_seconds + Math.max(Number(act[0].wall), 0) + 2);
+    }
     await getPool().execute(
-      `INSERT INTO game_progress (user_id, game_id, state, updated_at) VALUES (?, ?, ?, UTC_TIMESTAMP())
-       ON DUPLICATE KEY UPDATE state = VALUES(state), updated_at = UTC_TIMESTAMP()`,
-      [req.user.id, req.game.id, JSON.stringify(state)]
+      `INSERT INTO game_progress (user_id, game_id, state, played_seconds, updated_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())
+       ON DUPLICATE KEY UPDATE state = VALUES(state), played_seconds = VALUES(played_seconds), updated_at = UTC_TIMESTAMP()`,
+      [req.user.id, req.game.id, JSON.stringify(state), playedSeconds]
     );
     res.json({ ok: true });
   })

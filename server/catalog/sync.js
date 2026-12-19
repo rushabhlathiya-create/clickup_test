@@ -1,7 +1,7 @@
 import { buildAchievements, CATEGORIES, GAME_CATALOG } from "./index.js";
 
 // Upserts categories, games and achievements from the code catalog into MySQL (idempotent).
-// Games/achievements removed from the catalog are set to 'disabled' / left in place so history survives.
+// Games removed from the catalog are set to 'disabled' (rows stay so history survives).
 export async function syncCatalog(c) {
   for (const [i, cat] of CATEGORIES.entries()) {
     await c.execute(
@@ -15,11 +15,12 @@ export async function syncCatalog(c) {
       `INSERT INTO games (id, title, category, description, thumbnail, status, difficulty, featured, sort_order, config)
        VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE title = VALUES(title), category = VALUES(category), description = VALUES(description),
-         thumbnail = VALUES(thumbnail), difficulty = VALUES(difficulty), featured = VALUES(featured),
+         thumbnail = VALUES(thumbnail), status = 'active', difficulty = VALUES(difficulty), featured = VALUES(featured),
          sort_order = VALUES(sort_order), config = VALUES(config)`,
       [g.id, g.title, g.category, g.description, g.thumbnail, g.difficulty, g.featured ? 1 : 0, g.sortOrder, JSON.stringify(g.config)]
     );
   }
+  await c.query("UPDATE games SET status = 'disabled' WHERE id NOT IN (?)", [GAME_CATALOG.map((g) => g.id)]);
   for (const a of buildAchievements()) {
     await c.execute(
       `INSERT INTO achievements (id, game_id, title, description, icon, metric, threshold, points) VALUES (?, ?, ?, ?, ?, ?, ?, ?)

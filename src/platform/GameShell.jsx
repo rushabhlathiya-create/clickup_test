@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearProgress } from "../data/gameDb.js";
 import CanvasRunner from "./CanvasRunner.jsx";
 import { createInput } from "./input.js";
 import { LeaderboardPanel, ResultsModal, SettingsPanel, TouchPad } from "./panels.jsx";
 import useGameSession from "./useGameSession.js";
 import "./shell.css";
 
+const EMPTY_HUD = { score: 0, level: null, items: [] };
 const formatItem = (v) => (typeof v === "number" ? v.toLocaleString() : v);
 
 // Common frame for every non-custom game: top bar, stage, overlays (start/pause/results), side panel.
@@ -15,7 +17,13 @@ export default function GameShell({ game, entry, onExit }) {
   inputRef.current ??= createInput();
   const [mod, setMod] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [hud, setHud] = useState({ score: 0, level: null, items: [] });
+  const [hud, setHud] = useState(EMPTY_HUD);
+  // Start every run with a clean HUD (UI games only publish a score once it changes).
+  const [hudRun, setHudRun] = useState(s.run.key);
+  if (hudRun !== s.run.key) {
+    setHudRun(s.run.key);
+    setHud(EMPTY_HUD);
+  }
   const [scoreVersion, setScoreVersion] = useState(0);
   const rootRef = useRef(null);
 
@@ -48,7 +56,9 @@ export default function GameShell({ game, entry, onExit }) {
     const onUp = (e) => input.keyUp(e);
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", input.reset); // keyup events are lost when the window loses focus
     return () => {
+      window.removeEventListener("blur", input.reset);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onUp);
       input.reset();
@@ -63,6 +73,7 @@ export default function GameShell({ game, entry, onExit }) {
     if (s.saveState === "saved") setScoreVersion((v) => v + 1);
   }, [s.saveState]);
 
+  const onBadSave = useCallback(() => clearProgress(game.id).catch(() => {}), [game.id]);
   const onHud = useCallback((h) => setHud(h), []);
   const onScore = useCallback((score) => setHud((h) => (h.score === score ? h : { ...h, score })), []);
   const snapshotRef = s.snapshotRef;
@@ -102,6 +113,7 @@ export default function GameShell({ game, entry, onExit }) {
               snapshotRef={s.snapshotRef}
               onHud={onHud}
               onFinish={s.finish}
+              onBadSave={onBadSave}
             />
           )}
           {Ui && s.status !== "loading" && s.status !== "idle" && (

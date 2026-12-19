@@ -1,7 +1,7 @@
 import { clamp, createParticles, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import { createRandom } from "../../platform/random.js";
-import { numSetting } from "./crashKit.js";
+import { isObj, numSetting, overlay, pickKey, restoreResult } from "./crashKit.js";
 
 // Stunt Car Simulator: side-view ramps, kickers and quarter-pipe "loops" over gaps. Control the car's rotation in the air,
 // chain flips and big air into a combo, and land on your wheels - bad landings crash the car.
@@ -22,6 +22,7 @@ export const MAX_FLIPS_SCORED = 3;
 export const FINISH_BONUS = 500;
 export const LIFE_BONUS = 100;
 const STEP = 20;
+const STEEP_DROP = 1; // terrain slope (rad) above which the car cannot stay on the ground
 
 export const VEHICLES = {
   coupe: { label: "Stunt coupe", top: 380, accel: 250, spin: 5.2, tolerance: 0.5, color: "#ef4444" },
@@ -157,7 +158,8 @@ export function step(s, dt, ctrl, course) {
     const ny = groundCenterY(course, nx);
     const vyGround = s.speed * Math.sin(theta);
     const yBall = s.y + vyGround * dt + 0.5 * GRAVITY * dt * dt;
-    if (s.speed > 60 && ny - yBall > 1.5) {
+    // Take off when the ground drops away: at speed, or whenever the terrain ahead is a steep drop (a lip taken slowly still falls).
+    if (ny - yBall > 1.5 && (s.speed > 60 || slopeAt(course, nx) > STEEP_DROP)) {
       s.air = { startX: nx, time: 0, rot: 0, startAngle: theta };
       s.vx = s.speed * Math.cos(theta); s.vy = vyGround;
       s.x = nx; s.y = yBall; s.angle = theta; s.omega = 0;
@@ -225,9 +227,35 @@ function land(s, course, a, theta, diff, quality, inPit) {
   return events;
 }
 
+// Validates a save on top of fresh defaults. The caller settles the car on the terrain (see settle).
+export function restoreState(saved, settings, random) {
+  const s = newState(settings, random);
+  if (!isObj(saved)) return s;
+  s.vehicle = pickKey(VEHICLES, saved.vehicle, s.vehicle);
+  s.difficulty = pickKey(DIFFICULTY, saved.difficulty, s.difficulty);
+  if (typeof saved.assist === "boolean") s.assist = saved.assist;
+  overlay(s, saved, {
+    seed: [0, 2147483647, true], x: [0, 1e6], checkpoint: [0, 1e6], bestX: [0, 1e6], fuel: [0, 100], time: [0, 1e5], lives: [1, 5, true], chain: [0, 1e4, true],
+    distance: [0, 1e5, true], trickScore: [0, 1e7, true], bonus: [0, 1e7, true], jumpsLanded: [0, 1e4, true], crashes: [0, 1e4, true], speed: [-90, 600],
+  });
+  const t = saved.lastTrick;
+  s.lastTrick = isObj(t) && typeof t.label === "string" && Number.isFinite(t.t) ? { label: t.label.slice(0, 40), t: Math.max(0, Math.min(3, t.t)) } : null;
+  s.result = restoreResult(saved.result);
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const s = saved ?? newState(settings, random);
+  const s = restoreState(saved, settings, random);
   const course = buildCourse(s.difficulty, createRandom(s.seed));
+  if (isObj(saved)) {
+    // Resume on solid ground at the checkpoint, inside the course.
+    s.checkpoint = clamp(s.checkpoint, 0, course.finishX);
+    s.x = clamp(s.x, 0, course.finishX);
+    s.bestX = Math.max(s.bestX, s.x);
+    s.air = null; s.vx = 0; s.vy = 0; s.omega = 0;
+    s.y = groundCenterY(course, s.x);
+    s.angle = slopeAt(course, s.x);
+  }
   const particles = createParticles(160);
   const game = {
     level: 1,

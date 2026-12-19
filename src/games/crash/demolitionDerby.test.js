@@ -72,3 +72,26 @@ test("arena wall keeps cars inside and snapshot round-trips", () => {
   assert.equal(again.state.cars.length, g.state.cars.length);
   assert.equal(again.score, g.score);
 });
+
+test("snapshot is compact, keeps opponent count and AI state", () => {
+  const g = create({ settings: { opponents: 7, vehicle: "truck" }, random: rnd });
+  for (const c of g.state.cars) { c.zones.front = 100; for (let i = 0; i < 30; i++) c.dents.push({ lx: 1.23456, ly: 2.34567, r: 3.45678 }); }
+  const snap = JSON.parse(JSON.stringify(g.snapshot()));
+  assert.ok(JSON.stringify(snap).length < 20000);
+  const again = create({ settings: { opponents: 5, vehicle: "sedan" }, saved: snap, random: rnd });
+  assert.equal(again.state.cars.length, 8);
+  assert.equal(again.state.cars[0].mass, g.state.cars[0].mass);
+  assert.ok(again.state.cars[3].ai);
+});
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { aggression: "x", time: NaN, boost: NaN, cars: Array.from({ length: 6 }, () => ({ x: NaN, z: [NaN], ai: { target: "a", retarget: NaN } })) };
+  for (const saved of [{}, { garbage: 1 }, nan, { cars: "no" }, { cars: [1, 2, 3, 4, 5, 6] }, []]) {
+    const g = create({ settings: {}, saved, random: rnd });
+    g.update(1 / 60, { down: { up: true } });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score));
+  }
+});

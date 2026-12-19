@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bankChain, buildTrack, create, createState, driftScore, LAP_BONUS, step, trackFrame, VEHICLES } from "./driftRacing.js";
 
+globalThis.Path2D ??= class { moveTo() {} lineTo() {} closePath() {} };
 const make = (settings = {}) => create({ settings });
 const run = (g, frames, down) => { for (let i = 0; i < frames && !g.over; i++) g.update(1 / 60, { down }); };
 
@@ -96,4 +97,27 @@ test("snapshot round-trips", () => {
   run(g, 90, { up: true, left: true });
   const again = create({ settings: { track: "twisty", vehicle: "awd" }, saved: g.snapshot() });
   assert.deepEqual(again.state, g.state);
+});
+
+test("hostile saved lap progress cannot freeze the loop or inflate lap points", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const hostile = { ...createState(buildTrack("speedway"), 90), cum: 1e12, laps: 5, lapPoints: 1e9, timeLeft: 80 };
+  const t0 = Date.now();
+  const g = create({ settings: {}, saved: JSON.parse(JSON.stringify(hostile)) });
+  g.update(1 / 60, { down: { up: true } });
+  assert.ok(Date.now() - t0 < 1000);
+  assert.ok(g.state.laps <= 5 + 3 && g.state.lapPoints === g.state.laps * LAP_BONUS);
+  g.render(stub);
+});
+
+test("empty, garbage and NaN saves do not throw and still end by the timer", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { x: NaN, y: "a", timeLeft: NaN, cum: NaN, laps: NaN, vx: Infinity, angle: NaN, banked: -5 };
+  for (const saved of [{}, { garbage: 1 }, nan, { timeLeft: 1e12 }, [], 6]) {
+    const g = create({ settings: {}, saved });
+    g.update(1 / 60, { down: { up: true } });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score) && Number.isFinite(g.state.timeLeft) && g.state.timeLeft <= 120);
+  }
 });

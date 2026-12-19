@@ -4,7 +4,7 @@ import { createRandom } from "../../platform/random.js";
 import traffic, { create as createGame } from "./trafficManagement.js";
 import {
   CLEAR_TIME, createState, intersectionAt, isGreen, layoutFor, outcomeOf, scoreOf, snapshotOf, spawnCar, step, strikesOf, toggleLight,
-  TOGGLE_COOLDOWN, buildLayout, STUCK_AFTER, STOP_DIST, CAR_LEN,
+  restoreState, TOGGLE_COOLDOWN, buildLayout, STUCK_AFTER, STOP_DIST, CAR_LEN,
 } from "./trafficLogic.js";
 
 const quiet = (extra = {}) => createState({ grid: "2x2", traffic: "light", lights: "manual", emergency: false, random: () => 0.99, ...extra });
@@ -177,4 +177,20 @@ test("manual-flip strategy survives a normal 90 second shift", () => {
   }
   assert.equal(out.completed, true, out.summary);
   assert.ok(scoreOf(s) > 1000);
+});
+
+test("restoreState rejects garbage and partial saves; the game falls back to a fresh state", () => {
+  const good = snapshotOf(createState({ grid: "3x2", random: createRandom(3) }));
+  assert.ok(restoreState(good));
+  for (const g of [null, 1, "x", [], {}, { t: 0 }]) assert.equal(restoreState(g), null);
+  const car = { id: 1, lane: 0, p: 5, v: 3, wait: 0, wreck: 0 };
+  assert.ok(restoreState({ ...good, cars: [car] }));
+  for (const bad of [{ grid: "9x9" }, { light: [[]] }, { spawnIn: [1] }, { spawnIn: good.spawnIn.map(() => NaN) }, { selected: [9, 9] }, { duration: 5 }, { duration: 1e6 }, { t: NaN },
+    { cars: [{ ...car, lane: 999 }] }, { cars: [{ ...car, lane: 0.5 }] }, { cars: [{ ...car, p: NaN }] }, { cars: [{ ...car, v: "1" }] }]) {
+    assert.equal(restoreState({ ...good, ...bad }), null, JSON.stringify(bad));
+  }
+  for (const g of [{ t: 5 }, { ...good, grid: "nope" }]) {
+    const game = createGame({ saved: g, settings: { grid: "2x2" }, random: createRandom(1) });
+    assert.doesNotThrow(() => game.update(1 / 60, { pointer: { x: 0, y: 0, clicked: false }, pressed: {}, down: {} }));
+  }
 });

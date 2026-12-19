@@ -290,6 +290,23 @@ export function serialize(s) {
   return JSON.parse(JSON.stringify(rest));
 }
 
+const fin = (n) => typeof n === "number" && Number.isFinite(n);
+
+// Validates untrusted saved data; returns null when it cannot be trusted (callers start a fresh project).
 export function restore(saved) {
-  return { ...saved, derived: null, dirty: true };
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
+  if (typeof saved.cells !== "string" || saved.cells.length !== COLS * LEVELS || !/^[.FCBS]+$/.test(saved.cells)) return null;
+  if (typeof saved.crane !== "string" || !Object.hasOwn(CRANES, saved.crane)) return null;
+  if (typeof saved.difficulty !== "string" || !Object.hasOwn(DIFFICULTY, saved.difficulty)) return null;
+  if (!Number.isInteger(saved.count) || !Number.isInteger(saved.index)) return null;
+  if (saved.index < 0 || saved.index >= saved.count || saved.count > CONTRACTS.length) return null;
+  for (const k of ["money", "timeLeft", "mats", "deliverIn", "craneCd", "pause", "points", "failures", "collapsed"]) if (!fin(saved[k])) return null;
+  if (saved.warn !== undefined && (saved.warn === null || typeof saved.warn !== "object" || Array.isArray(saved.warn))) return null;
+  const warn = {};
+  for (const [k, v] of Object.entries(saved.warn ?? {})) if (Number.isInteger(Number(k)) && fin(v)) warn[k] = v;
+  const results = Array.isArray(saved.results)
+    ? saved.results.filter((r) => r && typeof r === "object").map((r) => ({ name: String(r.name ?? ""), success: !!r.success, points: fin(r.points) ? r.points : 0, quality: fin(r.quality) ? r.quality : 0 }))
+    : [];
+  if (saved.done && !results.length) return null; // the finished-contract banner reads the last result
+  return { ...saved, warn, results, done: !!saved.done, derived: null, dirty: true };
 }

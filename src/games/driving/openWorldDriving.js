@@ -1,6 +1,7 @@
 import { clamp, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import { createRandom } from "../../platform/random.js";
+import { isNum, isObj, overlay, safeColor } from "./restore.js";
 
 // Open World Driving: a large procedural city (road grid + buildings from a seed). Drive freely, hit
 // checkpoints (rally) or pick up and drop off parcels (delivery) before the clock runs out, avoid traffic.
@@ -160,9 +161,39 @@ export function createState(cfg, random) {
   };
 }
 
-export function create({ settings = {}, saved, random = Math.random }) {
+const OBJECTIVE_KINDS = { checkpoint: ["checkpoint"], delivery: ["pickup", "dropoff"] };
+
+// Validates a save on top of a fresh state: finite clamped numbers, grid-aligned traffic, an objective that fits the mode.
+export function restoreState(saved, cfg, random) {
+  const s = createState(cfg, random);
+  if (!isObj(saved)) return s;
+  const lo = CAR_R, hi = WORLD - CAR_R;
+  overlay(s, saved, {
+    seed: [0, 2147483647, true], time: [0, 1e6], timeLeft: [0, 600], score: [0, 1e6, true], done: [0, cfg.target, true], hitsSince: [0, 1e4, true],
+    totalHits: [0, 1e6, true], hitCool: [0, 1], nitro: [0, 100], banner: [0, 3], distance: [0, 1e9],
+  });
+  if (typeof saved.bannerText === "string") s.bannerText = saved.bannerText.slice(0, 60);
+  if (isObj(saved.car)) overlay(s.car, saved.car, { x: [lo, hi], y: [lo, hi], angle: [-Math.PI, Math.PI], vx: [-600, 600], vy: [-600, 600] });
+  if (isObj(saved.obj) && OBJECTIVE_KINDS[cfg.mode === "delivery" ? "delivery" : "checkpoint"].includes(saved.obj.kind) && isNum(saved.obj.x) && isNum(saved.obj.y)) {
+    s.obj = { kind: saved.obj.kind, x: Math.max(0, Math.min(WORLD, saved.obj.x)), y: Math.max(0, Math.min(WORLD, saved.obj.y)) };
+  }
+  if (Array.isArray(saved.traffic)) {
+    const cars = [];
+    for (const t of saved.traffic.slice(0, 60)) {
+      if (!isObj(t)) continue;
+      const g = {};
+      overlay(g, t, { i: [0, GRID, true], j: [0, GRID, true], ni: [0, GRID, true], nj: [0, GRID, true], t: [0, 0.999], speed: [20, 200], stop: [0, 5] });
+      if (["i", "j", "ni", "nj"].some((k) => !isNum(g[k])) || Math.abs(g.ni - g.i) + Math.abs(g.nj - g.j) !== 1) continue;
+      cars.push({ i: g.i, j: g.j, ni: g.ni, nj: g.nj, t: g.t ?? 0, speed: g.speed ?? 100, stop: g.stop ?? 0, color: safeColor(t.color, "#94a3b8") });
+    }
+    if (cars.length) s.traffic = cars;
+  }
+  return s;
+}
+
+export function create({ settings = {}, saved, random = Math.random } = {}) {
   const cfg = buildConfig(settings);
-  const s = saved ?? createState(cfg, random);
+  const s = restoreState(saved, cfg, random);
   const world = generateWorld(s.seed);
   const game = {
     level: 1,

@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { CREDIT_LIMIT, HIRE_FEE, MAX_MARKETING, MAX_STAFF, WAREHOUSE, borrow, businessScore, capacity, createGame, endMonth, expectedDemand, fire, fixedCosts, hire, netWorth, orderStock, repay, setMarketing, setPrice, unitCost } from "./businessLogic.js";
+import { CREDIT_LIMIT, HIRE_FEE, MAX_MARKETING, MAX_STAFF, WAREHOUSE, borrow, businessScore, capacity, createGame, endMonth, expectedDemand, fire, fixedCosts, hire, netWorth, orderStock, repay, setMarketing, setPrice, unitCost, validate } from "./businessLogic.js";
 import { isSaved, money, newSeed } from "./common.js";
 import { Frame, LineChart, Panel, Slider } from "./parts.jsx";
 import useUiGame from "./useUiGame.js";
@@ -23,10 +23,10 @@ const Ledger = memo(function Ledger({ history }) {
   );
 });
 
-function BusinessGame({ settings, saved, onScore, onSnapshot, onFinish }) {
+function BusinessGame({ settings, saved, paused, onScore, onSnapshot, onFinish }) {
   const { state: s, act } = useUiGame({
-    init: () => (isSaved(saved, "business") ? saved : createGame({ settings, seed: newSeed() })),
-    scoreOf: businessScore, levelOf: (x) => x.month, onScore, onSnapshot, onFinish,
+    init: () => (isSaved(saved, "business", validate) ? saved : createGame({ settings, seed: newSeed() })),
+    scoreOf: businessScore, levelOf: (x) => x.month, paused, onScore, onSnapshot, onFinish,
   });
   const [qty, setQty] = useState(100);
   const [amount, setAmount] = useState(1000);

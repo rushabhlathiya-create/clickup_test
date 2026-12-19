@@ -7,7 +7,8 @@ export const listGames = () => api("/games");
 export const listCategories = () => api("/games/categories");
 export const getGame = (id) => api(g(id));
 
-export const startSession = (id) => api(`${g(id)}/sessions`, { method: "POST", body: {} });
+// resume: true credits the play time already spent in the saved run being continued.
+export const startSession = (id, resume = false) => api(`${g(id)}/sessions`, { method: "POST", body: { resume } });
 export const finishSession = (id, sessionId, result) =>
   api(`${g(id)}/sessions/${sessionId}/finish`, { method: "POST", body: result });
 

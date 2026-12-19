@@ -1,14 +1,13 @@
 import { memo, useCallback, useMemo, useReducer } from "react";
 import {
-  apply, BUILDINGS, canAfford, createColony, defenceOf, FOOD_PER_PERSON, foodNeed, housing, idleWorkers, JOBS, projection, raidStrength, RESOURCES, scoreOf, slotsFor,
+  apply, BUILDINGS, canAfford, createColony, defenceOf, FOOD_PER_PERSON, foodNeed, housing, idleWorkers, JOBS, projection, raidStrength, RESOURCES, restoreColony, scoreOf, slotsFor,
 } from "./resourceLogic.js";
 import { KeyGuard, Meter, Stepper, useUiGame } from "./uiKit.jsx";
 
 // Resource Management Game (UI game): turn-based colony survival. Rules live in resourceLogic.js.
 const init = ({ settings, saved }) =>
-  saved?.buildings
-    ? saved
-    : createColony({ days: Number(settings.days) || 30, difficulty: settings.difficulty, start: settings.start, events: settings.events !== false, seed: Math.floor(Math.random() * 2 ** 32) });
+  restoreColony(saved)
+    ?? createColony({ days: Number(settings.days) || 30, difficulty: settings.difficulty, start: settings.start, events: settings.events !== false, seed: Math.floor(Math.random() * 2 ** 32) });
 
 const EVENT_LABEL = { drought: "Drought", raid: "Raid", storm: "Storm", harvest: "Bountiful season", blight: "Blight" };
 const ICON = { wood: "🪵", stone: "🪨", food: "🌾", energy: "⚡", tools: "🛠️" };

@@ -109,6 +109,44 @@ export function createFlight(ac, { x = 0, y = 0, speed = 0, pitch = 0, throttle 
   };
 }
 
+// ---- Restore helpers: `saved` is untrusted JSON (any object up to 24 KB), so every game validates it before use ----
+export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+export const finite = (v, def, lo = -Infinity, hi = Infinity) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, lo, hi) : def);
+export const oneOf = (v, list, def) => (list.includes(v) ? v : def);
+export const str = (v, def = "", max = 80) => (typeof v === "string" ? v.slice(0, max) : def);
+export const list = (v, max, fn) => (Array.isArray(v) ? v.slice(0, max).map(fn).filter((x) => x !== null && x !== undefined) : []);
+export const aircraftId = (saved, fallback) => (Object.hasOwn(AIRCRAFT, saved) ? saved : getAircraft(fallback).id);
+
+const FLIGHT_NUM = { throttle: [0, 1, 0], flaps: [0, 1, 0], flapsTarget: [0, 1, 0], airTime: [0, 1e7, 0], t: [0, 1e7, 0], roll: [-1e4, 1e4, 0], rollTarget: [-1e4, 1e4, 0], rollStart: [-1e4, 1e4, 0], engine: [0, 1, 1], liftMul: [0.05, 2, 1], control: [0.05, 2, 1], dragMul: [0.5, 6, 1], pitchBias: [-1, 1, 0], fuelLeak: [1, 30, 1] };
+const FLIGHT_BOOL = ["onGround", "gearDown", "gearOk", "stalled", "crashed", "stopped", "onFire", "flameout", "wingLost"];
+
+// Validated copy of a saved flight state, or null when the core fields (x, y, vx, vy, pitch, fuel, hp) are not finite numbers.
+export function sanitizeFlight(raw, ac) {
+  if (!isObj(raw)) return null;
+  for (const k of ["x", "y", "vx", "vy", "pitch", "fuel", "hp"]) if (typeof raw[k] !== "number" || !Number.isFinite(raw[k])) return null;
+  const f = createFlight(ac, {});
+  f.x = clamp(raw.x, -1e7, 1e7); f.y = clamp(raw.y, -2000, 60000);
+  f.vx = clamp(raw.vx, -1500, 1500); f.vy = clamp(raw.vy, -1500, 1500);
+  f.pitch = wrapAngle(clamp(raw.pitch, -100, 100));
+  f.fuel = clamp(raw.fuel, 0, ac.fuel); f.hp = clamp(raw.hp, 0, ac.hp);
+  for (const [k, [lo, hi, def]] of Object.entries(FLIGHT_NUM)) f[k] = finite(raw[k], def, lo, hi);
+  for (const k of FLIGHT_BOOL) if (typeof raw[k] === "boolean") f[k] = raw[k];
+  f.airTime = f.onGround ? 0 : Math.max(f.airTime, 0);
+  return f;
+}
+
+// Validated terrain definition ({ kind, seed, runways, platforms }) or null.
+export function sanitizeTerrainDef(raw, kinds, { minRunways = 0 } = {}) {
+  if (!isObj(raw) || !kinds.includes(raw.kind) || typeof raw.seed !== "number" || !Number.isFinite(raw.seed)) return null;
+  const surf = ["runway", "ground", "deck"];
+  const runways = list(raw.runways, 8, (r) => (isObj(r) && Number.isFinite(r.x0) && Number.isFinite(r.x1) && r.x1 > r.x0 + 10 && Math.abs(r.x0) < 1e7 && Math.abs(r.x1) < 1e7
+    ? { x0: r.x0, x1: r.x1, ...(Number.isFinite(r.y) ? { y: clamp(r.y, -100, 3000) } : {}), ...(surf.includes(r.surface) ? { surface: r.surface } : {}), name: str(r.name, "Strip", 24) } : null));
+  const platforms = list(raw.platforms, 4, (p) => (isObj(p) && Number.isFinite(p.x0) && Number.isFinite(p.x1) && p.x1 > p.x0 + 10 && Number.isFinite(p.y) && Math.abs(p.x0) < 1e7 && Math.abs(p.x1) < 1e7
+    ? { x0: p.x0, x1: p.x1, y: clamp(p.y, -100, 3000), surface: oneOf(p.surface, surf, "deck") } : null));
+  if (runways.length < minRunways) return null;
+  return { kind: raw.kind, seed: clamp(raw.seed, -1e9, 1e9), runways, platforms };
+}
+
 export const toggleGear = (f) => { if (f.gearOk && !f.onGround) f.gearDown = !f.gearDown; return f.gearDown; };
 export const cycleFlaps = (f) => { f.flapsTarget = f.flapsTarget >= 1 ? 0 : f.flapsTarget + 0.5; return f.flapsTarget; };
 // Start a barrel roll (full 360, dir +-1) or an inverted flip (half roll) when idle.
@@ -249,7 +287,9 @@ function resolveGround(f, ac, dt, ctl, terrain, events) {
   f.y = floor + clearance;
   f.onGround = true;
   if (f.hp <= 0) { crash(f, events, "scraping"); return; }
-  if (next < 0.8 && f.throttle < 0.15) {
+  // A dead engine / empty tank cannot be "throttled up", so only a powered engine with the lever forward blocks stopping.
+  const thrusting = f.fuel > 0 && f.engine > 0.05 && f.throttle >= 0.15;
+  if (next < 0.8 && !thrusting) {
     if (!f.stopped) { f.stopped = true; events.push({ type: "stopped", x: f.x, surface }); }
   } else if (next > 3) f.stopped = false;
 }

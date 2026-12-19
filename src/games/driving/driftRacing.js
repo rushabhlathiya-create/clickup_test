@@ -1,5 +1,6 @@
 import { clamp, createParticles, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
+import { isNum, isObj, overlay } from "./restore.js";
 
 // Drift Racing: top-down car with lateral-velocity physics on a closed walled circuit.
 // Drift points = slip angle x speed x combo multiplier. A chain is banked once you straighten out
@@ -62,13 +63,32 @@ export function createState(track, duration) {
   };
 }
 
+const MAX_LAPS = 1000;
+
+// Validates a save on top of a fresh state; lap bonus points are derived from the lap count, never trusted.
+export function restoreState(saved, track, duration) {
+  const s = createState(track, duration);
+  if (!isObj(saved)) return s;
+  const n = track.points.length;
+  overlay(s, saved, {
+    x: [0, W], y: [0, H], vx: [-1000, 1000], vy: [-1000, 1000], steer: [-1, 1], timeLeft: [0, Math.max(...DURATIONS)], banked: [0, 1e6], pending: [0, 1e5],
+    combo: [1, MAX_COMBO, true], driftTime: [0, 1e4], calm: [0, 100], lastT: [0, n - 1e-6], laps: [0, MAX_LAPS, true], walls: [0, 1e6, true], wallCool: [0, 1],
+    bestChain: [0, 1e6], slip: [0, Math.PI],
+  });
+  if (isNum(saved.angle)) s.angle = wrapAngle(saved.angle);
+  s.drifting = saved.drifting === true;
+  s.lapPoints = s.laps * LAP_BONUS;
+  s.cum = isNum(saved.cum) ? clamp(saved.cum, -n * 2, n * (s.laps + 1) - 1e-6) : s.laps * n;
+  return s;
+}
+
 export const driftScore = (s) => Math.floor(s.banked + s.lapPoints);
 
-export function create({ settings = {}, saved }) {
+export function create({ settings = {}, saved } = {}) {
   const v = VEHICLES[settings.vehicle] ?? VEHICLES.rwd;
   const track = buildTrack(settings.track);
   const duration = DURATIONS.includes(Number(settings.duration)) ? Number(settings.duration) : 90;
-  const s = saved ?? createState(track, duration);
+  const s = restoreState(saved, track, duration);
   const particles = createParticles(260);
   const game = {
     level: 1,
@@ -166,7 +186,8 @@ export function step(s, dt, keys, v, track, game, particles) {
   if (delta > n / 2) delta -= n; else if (delta < -n / 2) delta += n;
   s.lastT = f.t;
   s.cum += delta;
-  while (s.cum >= n * (s.laps + 1)) { s.laps++; s.lapPoints += LAP_BONUS; beep(660, 0.15); }
+  const gained = clamp(Math.floor(s.cum / n) - s.laps, 0, 3); // at most a few laps per update, whatever cum holds
+  if (gained > 0) { s.laps += gained; s.lapPoints += gained * LAP_BONUS; beep(660, 0.15); }
 
   if (s.timeLeft <= 0) {
     bankChain(s);

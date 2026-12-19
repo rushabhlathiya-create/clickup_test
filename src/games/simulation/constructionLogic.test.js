@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createRandom } from "../../platform/random.js";
 import construction, { cellFromPoint, create as createGame, pieceAtPanel } from "./constructionSimulator.js";
 import {
-  advance, analyse, cellAt, COLS, contractFor, createProject, inspect, LEVELS, PIECES, placeAt, qualityOf, restore, serialize, step, WARN_SECONDS,
+  advance, analyse, cellAt, COLS, contractFor, createProject, finishContract, inspect, LEVELS, PIECES, placeAt, qualityOf, restore, serialize, step, WARN_SECONDS,
 } from "./constructionLogic.js";
 
 const empty = () => ".".repeat(COLS * LEVELS);
@@ -220,4 +220,38 @@ test("snapshots round trip and the canvas game maps clicks to cells", () => {
   assert.equal(again.ui.piece, "F");
   assert.equal(construction.height, 480);
   assert.equal(PIECES.S.mats, 2);
+});
+
+const garbage = [null, 7, "x", [], {}, { cells: "FFF" }, { cells: 5, crane: {} }];
+test("restore rejects garbage and partial saves, and a restored finished contract still advances", () => {
+  for (const g of garbage) assert.equal(restore(g), null);
+  const good = JSON.parse(JSON.stringify(serialize(createProject({}))));
+  assert.ok(restore(good));
+  for (const bad of [{ cells: "z".repeat(COLS * LEVELS) }, { crane: "nope" }, { difficulty: "__proto__" }, { index: 9 }, { count: 99 }, { money: NaN }, { timeLeft: "5" }, { warn: 3 }]) {
+    assert.equal(restore({ ...good, ...bad }), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(restore({ ...good, warn: undefined }).warn, {});
+  for (const g of garbage) assert.doesNotThrow(() => createGame({ saved: { project: g, tool: {} }, settings: {}, random: createRandom(1) }));
+});
+
+test("a run restored in the done state advances after the pause timer", () => {
+  const s = createProject({ contracts: 2 });
+  s.pause = 0;
+  finishContract(s, true);
+  const g = createGame({ saved: JSON.parse(JSON.stringify({ project: serialize(s), tool: "F" })), settings: {}, random: createRandom(1) });
+  const idle = { pointer: { x: 0, y: 0, down: false, clicked: false, inside: false }, pressed: {}, down: {} };
+  for (let i = 0; i < 200; i++) g.update(1 / 60, idle);
+  assert.equal(g.project.index, 1);
+  assert.equal(g.project.done, false);
+});
+
+test("a touch tap builds even when pointer.inside is false", () => {
+  const g = createGame({ settings: { contracts: 1 }, random: createRandom(1) });
+  g.project.mats = 99;
+  const idle = { pointer: { x: 0, y: 0, down: false, clicked: false, inside: false }, pressed: {}, down: {} };
+  for (let i = 0; i < 200; i++) g.update(1 / 60, idle);
+  const tap = (x, y) => ({ pointer: { x, y, down: true, clicked: true, inside: false }, pressed: {}, down: {} });
+  g.update(1 / 60, tap(700, 55));
+  g.update(1 / 60, tap(2 * 24 + 5, 420));
+  assert.equal(cellAt(g.project, 2, 0), "F");
 });

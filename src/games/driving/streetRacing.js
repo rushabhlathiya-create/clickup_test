@@ -1,5 +1,6 @@
 import { clamp, createParticles, roundRect, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
+import { isNum, isObj, overlay } from "./restore.js";
 
 // Street Racing: night city street, six cars, fixed track length. Finish in the top 3 to complete the run.
 // Score = progress points while racing + finishing-place points + a time bonus once the line is crossed.
@@ -47,10 +48,29 @@ export function createState(diff, random) {
   };
 }
 
+// Validates a save on top of a fresh grid; opponent identity (id, colour) is rebuilt, only race progress is restored.
+export function restoreState(saved, diff, random) {
+  const s = createState(diff, random);
+  if (!isObj(saved)) return s;
+  const minX = ROAD_X + CAR_W / 2 + 3, maxX = ROAD_X + ROAD_W - CAR_W / 2 - 3;
+  overlay(s, saved, { time: [0, TIME_LIMIT * 2], countdown: [0, COUNTDOWN], dist: [0, TRACK_LENGTH], x: [minX, maxX], speed: [0, 150], nitro: [0, 100], crashes: [0, 1e6, true], bump: [0, 1], finishCount: [0, s.opps.length, true] });
+  if (isNum(saved.finalScore)) s.finalScore = Math.max(0, Math.min(2000, Math.round(saved.finalScore)));
+  if (Number.isInteger(saved.place)) s.place = Math.max(1, Math.min(s.opps.length + 1, saved.place));
+  if (Array.isArray(saved.opps)) {
+    s.opps.forEach((o, i) => {
+      const p = saved.opps[i];
+      if (!isObj(p)) return;
+      overlay(o, p, { dist: [-50, TRACK_LENGTH + 500], lane: [0, LANES - 1, true], targetLane: [0, LANES - 1, true], x: [minX, maxX], speed: [0, 150], laneCool: [0, 10], cruise: [30, 120] });
+      o.finished = p.finished === true;
+    });
+  }
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const v = VEHICLES[settings.vehicle] ?? VEHICLES.tuner;
   const diff = DIFFICULTY[settings.difficulty] ?? DIFFICULTY.pro;
-  const s = saved ?? createState(diff, random);
+  const s = restoreState(saved, diff, random);
   const particles = createParticles(160);
   const game = {
     level: 1,

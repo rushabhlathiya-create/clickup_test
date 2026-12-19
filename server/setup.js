@@ -27,6 +27,8 @@ try {
   await addColumn("user_game_stats", "total_seconds", "BIGINT UNSIGNED NOT NULL DEFAULT 0");
   await addColumn("user_game_stats", "completions", "INT UNSIGNED NOT NULL DEFAULT 0");
   await addColumn("user_game_stats", "last_played_at", "DATETIME NULL");
+  await addColumn("game_sessions", "carried_seconds", "INT UNSIGNED NOT NULL DEFAULT 0");
+  await addColumn("game_progress", "played_seconds", "INT UNSIGNED NOT NULL DEFAULT 0");
   await addColumn("games", "category", "VARCHAR(32) NOT NULL DEFAULT 'racing-driving'");
   await addColumn("games", "description", "VARCHAR(500) NOT NULL DEFAULT ''");
   await addColumn("games", "thumbnail", "VARCHAR(100) NOT NULL DEFAULT ''");

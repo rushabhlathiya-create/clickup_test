@@ -32,7 +32,7 @@ export default [
         { key: "objective", label: "Objective", type: "select", default: "land", options: [{ value: "land", label: "Save the passengers" }, { value: "destroy", label: "Crash into targets" }] },
       ],
       controls: [...flightControls.slice(0, 3), { keys: "Space", action: "Fire extinguisher (engine fire)" }, ...flightControls.slice(3)],
-      touch: ["left", "right", "up", "down", "action", "extra", "brake"],
+      touch: ["left", "right", "up", "down", "action", "extra", "extra2", "brake"],
     },
   },
   {
@@ -54,7 +54,7 @@ export default [
         { key: "fuel", label: "Fuel", type: "select", default: "full", options: [{ value: "full", label: "Full tanks" }, { value: "limited", label: "Limited (manage it!)" }] },
       ],
       controls: flightControls,
-      touch: ["left", "right", "up", "down", "action", "extra", "brake"],
+      touch: ["left", "right", "up", "down", "action", "extra", "extra2", "brake"],
     },
   },
   {
@@ -76,7 +76,7 @@ export default [
         { key: "assist", label: "Nearest-strip guide", type: "boolean", default: true },
       ],
       controls: [...flightControls.slice(0, 3), { keys: "Space (hold)", action: "Crank landing gear down (hydraulic loss)" }, ...flightControls.slice(3)],
-      touch: ["left", "right", "up", "down", "action", "extra", "brake"],
+      touch: ["left", "right", "up", "down", "action", "extra", "extra2", "brake"],
     },
   },
   {
@@ -104,7 +104,7 @@ export default [
         { keys: "Q", action: "Flaps (cycle)" },
         { keys: "Shift", action: "Boost (go-around power)" },
       ],
-      touch: ["left", "right", "up", "down", "extra", "boost"],
+      touch: ["left", "right", "up", "down", "extra", "extra2", "boost"],
     },
   },
   {
@@ -116,7 +116,7 @@ export default [
     config: {
       kind: "canvas",
       maxScore: 150000,
-      maxScorePerSecond: 700,
+      maxScorePerSecond: 1700,
       goalScore: 5000,
       canComplete: true,
       settings: [

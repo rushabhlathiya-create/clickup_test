@@ -93,3 +93,19 @@ test("score rewards wins and snapshot round-trips", () => {
   const restored = JSON.parse(JSON.stringify(startBattle(s)));
   assert.deepEqual(endTurn(restored), endTurn(startBattle(s)));
 });
+
+test("sell, upgrade and deck changes are rejected once the season is over", async () => {
+  const { sellCard, upgradeCard, toggleDeck, createGame } = await import("./cardLogic.js");
+  const s = { ...createGame({ seed: 2 }), over: { completed: false, summary: "x" }, coins: 1000 };
+  for (const r of [sellCard(s, 1), upgradeCard(s, 1), toggleDeck(s, 1)]) assert.equal(r.notice.type, "error");
+});
+
+test("saved snapshots are validated", async () => {
+  const { createGame, validate } = await import("./cardLogic.js");
+  const { isSaved } = await import("./common.js");
+  const s = createGame({ seed: 4 });
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "card", validate), true);
+  for (const bad of [{ v: 1, kind: "card" }, { ...s, deck: [999, 1, 2, 3, 4] }, { ...s, collection: [{ uid: 1, id: "nope", level: 1 }] }, { ...s, phase: "battle" }, { ...s, matches: 3 }, { ...s, coins: "1" }, { ...s, phase: "result" }]) {
+    assert.equal(isSaved(bad, "card", validate), false);
+  }
+});

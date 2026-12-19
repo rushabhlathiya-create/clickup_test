@@ -76,3 +76,15 @@ test("snapshot round-trips", () => {
   assert.equal(again.state.dist, g.state.dist);
   assert.equal(again.state.opps.length, 5);
 });
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { time: NaN, dist: NaN, x: "a", opps: [null, { dist: NaN, lane: 99 }, 5], finalScore: NaN, place: "x", countdown: NaN };
+  for (const saved of [{}, { garbage: 1 }, nan, { opps: "no", finalScore: 1e12 }, [], 4]) {
+    const g = create({ settings: {}, saved, random: () => 0.5 });
+    g.update(1 / 60, { down: { up: true } });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score) && g.state.opps.length === 5 && g.state.opps.every((o) => Number.isFinite(o.dist)));
+  }
+});

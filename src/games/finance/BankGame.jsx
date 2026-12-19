@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { CENTRAL_LIMIT, approveLoan, bankScore, borrowCentral, capitalRatio, createGame, denyLoan, endQuarter, equityOf, grade, lendingRate, loanBook, recoveryRate, repayCentral, reserveNeed, setDepositRate, setSpread, MIN_CAPITAL } from "./bankLogic.js";
+import { CENTRAL_LIMIT, approveLoan, bankScore, borrowCentral, capitalRatio, createGame, denyLoan, endQuarter, equityOf, grade, lendingRate, loanBook, recoveryRate, repayCentral, reserveNeed, setDepositRate, setSpread, MIN_CAPITAL, validate } from "./bankLogic.js";
 import { isSaved, newSeed, pct } from "./common.js";
 import { Frame, LineChart, Meter, Panel, Slider } from "./parts.jsx";
 import useUiGame from "./useUiGame.js";
@@ -21,10 +21,10 @@ const Application = memo(function Application({ app, rate, onApprove, onDeny }) 
   );
 });
 
-function BankGame({ settings, saved, onScore, onSnapshot, onFinish }) {
+function BankGame({ settings, saved, paused, onScore, onSnapshot, onFinish }) {
   const { state: s, act } = useUiGame({
-    init: () => (isSaved(saved, "bank") ? saved : createGame({ settings, seed: newSeed() })),
-    scoreOf: bankScore, levelOf: (x) => x.quarter, onScore, onSnapshot, onFinish,
+    init: () => (isSaved(saved, "bank", validate) ? saved : createGame({ settings, seed: newSeed() })),
+    scoreOf: bankScore, levelOf: (x) => x.quarter, paused, onScore, onSnapshot, onFinish,
   });
   const [cb, setCb] = useState(500);
   const equity = equityOf(s);

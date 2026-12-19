@@ -85,3 +85,13 @@ test("surviving all quarters ends with a summary; deterministic; snapshot round-
   assert.deepEqual(endQuarter(JSON.parse(JSON.stringify(mid))), endQuarter(mid));
   assert.ok(capitalRatio(a) !== undefined);
 });
+
+test("saved snapshots are validated", async () => {
+  const { validate } = await import("./bankLogic.js");
+  const { isSaved } = await import("./common.js");
+  const s = make();
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "bank", validate), true);
+  for (const bad of [{ v: 1, kind: "bank" }, { ...s, loans: null }, { ...s, queue: [{}] }, { ...s, quarters: 5 }, { ...s, reserves: "1" }, { ...s, macro: { id: "x" } }, { ...s, borrowed: 1e9 }]) {
+    assert.equal(isSaved(bad, "bank", validate), false);
+  }
+});

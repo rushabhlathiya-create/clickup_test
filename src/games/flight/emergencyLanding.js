@@ -2,7 +2,7 @@ import { clamp, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   H, W, agl, bannerText, cameraFor, createFlight, createFx, createTerrain, cycleFlaps, drawAircraft, drawInstruments, drawWorld, explode, flightHud,
-  getAircraft, readControls, smokePuff, stepFlight, toScreen, toggleGear, zoomFor,
+  aircraftId, finite, getAircraft, isObj, oneOf, readControls, sanitizeFlight, sanitizeTerrainDef, smokePuff, stepFlight, str, toScreen, toggleGear, zoomFor,
 } from "./flightKit.js";
 
 // Emergency Landing Simulator: an emergency strikes at altitude - glide to the best available airstrip or field.
@@ -12,7 +12,8 @@ export const EMERGENCY_TEXT = {
   hydraulic: "HYDRAULIC LOSS - heavy controls, hold SPACE to crank the gear down",
   fuelLow: "FUEL CRITICAL - engine will quit soon",
 };
-const CRANK_TIME = 5, END_DELAY = 2.2;
+const CRANK_TIME = 5, END_DELAY = 2.2, TIME_CAP = 420;
+const SURFACES = ["runway", "ground", "water", "deck", "building"];
 
 export function pickEmergency(setting, random) {
   return EMERGENCIES.includes(setting) ? setting : EMERGENCIES[Math.floor(random() * EMERGENCIES.length)];
@@ -41,7 +42,7 @@ export function initState(settings, random) {
   const f = createFlight(ac, { x: 0, y: startAlt, speed: ac.cruise * 0.9, throttle: 0.6, gearDown: false, fuelFrac: emergency === "fuelLow" ? clamp((ac.burn * 0.64 * 40) / ac.fuel, 0.02, 1) : 1 });
   if (emergency === "engineOut") { f.engine = 0; f.throttle = 0; }
   if (emergency === "hydraulic") { f.control = 0.45; f.dragMul = 1.3; f.gearOk = false; }
-  return { f, emergency, terrainDef, time: 0, crank: 0, landing: null, outcome: null, endT: null, surface: null, result: null, alert: EMERGENCY_TEXT[emergency], alertT: 6, puffT: 0 };
+  return { aircraft: ac.id, f, emergency, terrainDef, time: 0, crank: 0, landing: null, outcome: null, endT: null, surface: null, result: null, alert: EMERGENCY_TEXT[emergency], alertT: 6, puffT: 0 };
 }
 
 // Landing quality (exported for tests): zone + smoothness + structure + passengers + gear.
@@ -70,9 +71,30 @@ export function nearestOption(terrain, f, ac) {
   return best;
 }
 
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh run. The saved aircraft wins over the live setting.
+export function restoreState(saved, settings, random) {
+  if (!isObj(saved)) return initState(settings, random);
+  const ac = getAircraft(aircraftId(saved.aircraft, settings.aircraft));
+  const f = sanitizeFlight(saved.f, ac);
+  const terrainDef = sanitizeTerrainDef(saved.terrainDef, ["plains", "hills", "mountains", "ocean"], { minRunways: 1 });
+  const emergency = oneOf(saved.emergency, EMERGENCIES, null);
+  if (!f || !terrainDef || !emergency) return initState(settings, random);
+  const L = isObj(saved.landing) ? saved.landing : null;
+  const R = isObj(saved.result) ? saved.result : null;
+  return {
+    aircraft: ac.id, f, emergency, terrainDef,
+    time: finite(saved.time, 0, 0, 1e7), crank: finite(saved.crank, 0, 0, CRANK_TIME * 2),
+    landing: L && Number.isFinite(L.vn) ? { vn: finite(L.vn, 0, -100, 100), speed: finite(L.speed, 0, 0, 2000), damage: finite(L.damage, 0, 0, 1e5), tilt: finite(L.tilt, 0, -10, 10), x: finite(L.x, 0, -1e7, 1e7), y: finite(L.y, 0, -1e4, 1e5), gearDown: L.gearDown === true, flaps: finite(L.flaps, 0, 0, 1), surface: oneOf(L.surface, SURFACES, "ground"), field: L.field === true } : null,
+    outcome: oneOf(saved.outcome, ["landed", "crash", "timeout"], null), endT: saved.endT === null ? null : finite(saved.endT, null, 0, 60),
+    surface: oneOf(saved.surface, SURFACES, null),
+    result: R ? { total: finite(R.total, 0, 0, 2000), survivors: finite(R.survivors, 0, 0, 1e4), parts: {} } : null,
+    alert: str(saved.alert, EMERGENCY_TEXT[emergency], 120), alertT: finite(saved.alertT, 0, 0, 60), puffT: finite(saved.puffT, 0, -10, 10),
+  };
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const ac = getAircraft(settings.aircraft);
-  const s = saved ?? initState(settings, random);
+  const s = saved ? restoreState(saved, settings, random) : initState(settings, random);
+  const ac = getAircraft(s.aircraft);
   const terrain = createTerrain(s.terrainDef);
   const fx = createFx();
   const env = { terrain, wind: -3, turbulence: 0.15, seed: s.terrainDef.seed };
@@ -120,7 +142,9 @@ export function step(s, dt, ctl, ac, env, random, fx, game) {
   }
   s.puffT -= dt;
   if (s.puffT <= 0 && (f.engine <= 0 || f.fuel <= 0) && !f.onGround) { s.puffT = 0.12; smokePuff(fx, f.x - 25, f.y, random, "#94a3b8"); }
-  if (s.endT !== null) s.result = scoreLanding(ac, f, s.landing, s.surface);
+  if (s.endT === null && s.time > TIME_CAP) { s.outcome = "timeout"; s.endT = 0.5; s.surface = env.terrain.surfaceAt(f.x); }
+  // Score what actually happened: an aircraft still airborne at the cap earns nothing.
+  if (s.endT !== null) s.result = s.outcome === "timeout" && !f.onGround ? { total: 0, survivors: 0, parts: {} } : scoreLanding(ac, f, s.landing, s.surface);
 }
 
 function finish(s, ac, game) {
@@ -128,7 +152,8 @@ function finish(s, ac, game) {
   if (s.outcome === "landed") {
     const safe = s.f.hp >= ac.hp * 0.5;
     game.over = { completed: safe, summary: `${safe ? "Safe landing" : "Rough landing"} on ${s.surface}: ${r.survivors}/${ac.pax} aboard unhurt, ${r.total} points.` };
-  } else game.over = { completed: false, summary: "The aircraft crashed before reaching safety." };
+  } else if (s.outcome === "timeout") game.over = { completed: false, summary: `Time limit reached before the aircraft came to rest: ${r.total} points.` };
+  else game.over = { completed: false, summary: "The aircraft crashed before reaching safety." };
 }
 
 function drawMarker(ctx, r, cam, name, reachable) {

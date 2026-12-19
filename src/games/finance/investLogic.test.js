@@ -81,3 +81,22 @@ test("deterministic run and snapshot round-trip", () => {
   const mid = advanceYear(make({}, 8));
   assert.deepEqual(advanceYear(JSON.parse(JSON.stringify(mid))), advanceYear(mid));
 });
+
+test("the forecast for the next year is keyed to that year", async () => {
+  const { createGame, advanceYear } = await import("./investLogic.js");
+  const { rngFor } = await import("./common.js");
+  const s = advanceYear(createGame({ seed: 7 }));
+  const rnd = rngFor(7, 2, 2);
+  const acc = { easy: 0.75, normal: 0.65, hard: 0.5 }[s.difficulty];
+  assert.equal(rnd() < acc, s.forecast === s.regime);
+});
+
+test("saved snapshots are validated", async () => {
+  const { createGame, validate } = await import("./investLogic.js");
+  const { isSaved } = await import("./common.js");
+  const s = createGame({ seed: 3 });
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "invest", validate), true);
+  for (const bad of [{ v: 1, kind: "invest" }, { ...s, weights: {} }, { ...s, years: 7 }, { ...s, history: [1] }, { ...s, wealth: null }, { ...s, regime: "x" }]) {
+    assert.equal(isSaved(bad, "invest", validate), false);
+  }
+});

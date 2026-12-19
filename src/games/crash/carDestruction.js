@@ -1,8 +1,8 @@
 import { clamp, createParticles, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
-  applyDamage, boundsRect, clone, collideBodies, crashFx, createCar, damageFx, drawBar, drawBox, drawCar, driveCar, driveInput,
-  health, makeBody, numSetting, stepFree, vehicleFor,
+  applyDamage, boundsRect, collideBodies, crashFx, createCar, damageFx, drawBar, drawBox, drawCar, driveCar, driveInput,
+  health, isObj, makeBody, numSetting, overlay, packBody, pickKey, r2, restoreResult, stepFree, unpackBody, VEHICLES, vehicleFor,
 } from "./crashKit.js";
 
 // Car Destruction Simulator: wreck every car and crate in the arena before time runs out.
@@ -61,7 +61,7 @@ export function newState(settings, random = Math.random) {
     : makeTarget(i % 3 === 0 ? "barrel" : "crate", p.x, p.y, random() * Math.PI * 2, i % 3 === 0 ? "#f97316" : "#a16207"));
   const player = createCar(settings.vehicle, 80, 240, 0, { color: v.color });
   return {
-    player, targets, debris: [], time: 0, limit: numSetting(settings.timeLimit, 90, 30, 300),
+    vehicle: VEHICLES[settings.vehicle] ? settings.vehicle : "sedan", player, targets, debris: [], time: 0, limit: numSetting(settings.timeLimit, 90, 30, 300),
     immortal: settings.immortal === true || settings.immortal === "true",
     damageDealt: 0, points: 0, bonus: 0, chain: 0, comboTimer: 0, bucket: BUCKET_CAPACITY, wrecks: 0, result: null,
   };
@@ -70,13 +70,51 @@ export function newState(settings, random = Math.random) {
 export const comboMultiplier = (chain) => clamp(1 + Math.floor(chain / 3), 1, MAX_COMBO);
 export const totalTargets = (s) => s.targets.length;
 
+const KINDS = ["car", "barrel", "crate"];
+const MAX_TARGETS = 30;
+const ARENA_BOX = { x: [0, W], y: [0, H] };
+
+// Compact save: rounded motion + damage only. Debris, dents beyond a few and all static data are rebuilt on restore.
+export function packState(s) {
+  return {
+    vehicle: s.vehicle, time: r2(s.time), limit: s.limit, immortal: s.immortal, damageDealt: r2(s.damageDealt), points: Math.round(s.points), bonus: Math.round(s.bonus),
+    chain: s.chain, comboTimer: r2(s.comboTimer), bucket: r2(s.bucket), wrecks: s.wrecks, result: s.result,
+    player: packBody(s.player),
+    targets: s.targets.map((t) => ({ ...packBody(t), k: t.kind, wr: t.wrecked ? 1 : 0, g: t.parts.map((p) => (p.gone ? 1 : 0)).join("") })),
+  };
+}
+
+// Rebuilds a state from a (possibly hostile) save; anything malformed falls back to fresh defaults.
+export function restoreState(saved, settings, random) {
+  const s = newState(settings, random);
+  if (!isObj(saved)) return s;
+  const vehicle = pickKey(VEHICLES, saved.vehicle, s.vehicle);
+  s.vehicle = vehicle;
+  s.player = unpackBody(createCar(vehicle, 80, 240, 0, { color: vehicleFor(vehicle).color }), saved.player, ARENA_BOX);
+  if (Array.isArray(saved.targets) && saved.targets.length > 0 && saved.targets.length <= MAX_TARGETS && saved.targets.every(isObj)) {
+    s.targets = saved.targets.map((p, i) => {
+      const kind = KINDS.includes(p.k) ? p.k : "crate";
+      const color = kind === "car" ? TARGET_COLORS[i % TARGET_COLORS.length] : kind === "barrel" ? "#f97316" : "#a16207";
+      const t = unpackBody(makeTarget(kind, 400, 240, 0, color), p, ARENA_BOX);
+      t.wrecked = p.wr === 1;
+      if (typeof p.g === "string") t.parts.forEach((part, k) => { part.gone = p.g[k] === "1"; });
+      return t;
+    });
+  }
+  overlay(s, saved, { time: [0, 1e4], limit: [30, 300], damageDealt: [0, 1e6], points: [0, 1e6, true], bonus: [0, 1e6, true], chain: [0, 1e4, true], comboTimer: [0, COMBO_WINDOW], bucket: [0, BUCKET_CAPACITY] });
+  if (typeof saved.immortal === "boolean") s.immortal = saved.immortal;
+  s.wrecks = s.targets.filter((t) => t.wrecked).length;
+  s.result = restoreResult(saved.result);
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const particles = createParticles(300);
-  const s = saved ?? newState(settings, random);
+  const s = restoreState(saved, settings, random);
   const game = {
     level: 1,
     over: s.result ?? null,
-    get score() { return s.points + s.bonus; },
+    get score() { return Math.round(s.points + s.bonus); },
     state: s,
     hud: () => [
       { label: "Time", value: `${Math.max(0, Math.ceil(s.limit - s.time))}s` },
@@ -84,7 +122,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       { label: "Wrecked", value: `${s.wrecks}/${s.targets.length}` },
       { label: "Car", value: `${Math.round(health(s.player))}%` },
     ],
-    snapshot: () => clone(s),
+    snapshot: () => packState(s),
     update(dt, input) {
       if (game.over) return;
       const events = step(s, dt, { ...driveInput(input.down), boost: false }, random);

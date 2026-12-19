@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo } from "react";
-import { CARDS, DECK_MAX, DECK_MIN, MAX_LEVEL, PACKS, buyPack, cardScore, cardStats, collectionValue, createGame, endTurn, manaFor, nextMatch, playCard, sellCard, sellValue, startBattle, toggleDeck, upgradeCard, upgradeCost } from "./cardLogic.js";
+import { CARDS, DECK_MAX, DECK_MIN, MAX_LEVEL, PACKS, buyPack, cardScore, cardStats, collectionValue, createGame, endTurn, validate, manaFor, nextMatch, playCard, sellCard, sellValue, startBattle, toggleDeck, upgradeCard, upgradeCost } from "./cardLogic.js";
 import { isSaved, newSeed } from "./common.js";
 import { Frame, Meter, Panel } from "./parts.jsx";
 import useUiGame from "./useUiGame.js";
@@ -34,10 +34,10 @@ const HandCard = memo(function HandCard({ card, index, mana, onPlay }) {
   );
 });
 
-function CardGame({ settings, saved, onScore, onSnapshot, onFinish }) {
+function CardGame({ settings, saved, paused, onScore, onSnapshot, onFinish }) {
   const { state, act } = useUiGame({
-    init: () => (isSaved(saved, "card") ? saved : createGame({ settings, seed: newSeed() })),
-    scoreOf: cardScore, levelOf: (s) => s.played + 1, onScore, onSnapshot, onFinish,
+    init: () => (isSaved(saved, "card", validate) ? saved : createGame({ settings, seed: newSeed() })),
+    scoreOf: cardScore, levelOf: (s) => s.played + 1, paused, onScore, onSnapshot, onFinish,
   });
   const onToggle = useCallback((uid) => act(toggleDeck, uid), [act]);
   const onUpgrade = useCallback((uid) => act(upgradeCard, uid), [act]);
@@ -47,7 +47,7 @@ function CardGame({ settings, saved, onScore, onSnapshot, onFinish }) {
   const battle = state.battle;
 
   useEffect(() => {
-    if (state.phase !== "battle") return undefined;
+    if (state.phase !== "battle" || paused) return undefined;
     const onKey = (e) => {
       if (e.target.closest?.("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
       const n = Number(e.key);
@@ -56,7 +56,7 @@ function CardGame({ settings, saved, onScore, onSnapshot, onFinish }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.phase, battle, act]);
+  }, [state.phase, battle, paused, act]);
 
   const stats = [
     { label: "Coins", value: state.coins }, { label: "Wins", value: `${state.wins}/${state.played}`, tone: "ok" },
@@ -71,20 +71,20 @@ function CardGame({ settings, saved, onScore, onSnapshot, onFinish }) {
             <Panel title="Card shop">
               <div className="fin-row">
                 {Object.entries(PACKS).map(([k, p]) => (
-                  <button key={k} className="gx-btn" disabled={state.coins < p.cost} onClick={() => act(buyPack, k)}>{p.label} ({p.cost})</button>
+                  <button key={k} className="gx-btn" disabled={Boolean(state.over) || state.coins < p.cost} onClick={() => act(buyPack, k)}>{p.label} ({p.cost})</button>
                 ))}
               </div>
               <p className="fin-muted">Each pack holds 3 cards. Premium packs are rare or better. Upgrades add 25% power per level.</p>
             </Panel>
             <Panel title="Match">
               <p className="fin-muted">Deck: {state.deck.length} cards ({DECK_MIN}-{DECK_MAX} allowed). Win {Math.ceil(state.matches * 0.5)} of {state.matches} matches to complete the season.</p>
-              <button className="gx-btn gx-btn--primary" disabled={state.deck.length < DECK_MIN} onClick={() => act(startBattle)}>Start match {state.played + 1}</button>
+              <button className="gx-btn gx-btn--primary" disabled={Boolean(state.over) || state.deck.length < DECK_MIN} onClick={() => act(startBattle)}>Start match {state.played + 1}</button>
             </Panel>
           </div>
           <Panel title={`Collection (${state.collection.length})`}>
             <ul className="fin-cards" style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {state.collection.map((card) => (
-                <CollectionCard key={card.uid} card={card} inDeck={state.deck.includes(card.uid)} coins={state.coins} locked={false} onToggle={onToggle} onUpgrade={onUpgrade} onSell={onSell} />
+                <CollectionCard key={card.uid} card={card} inDeck={state.deck.includes(card.uid)} coins={state.coins} locked={Boolean(state.over)} onToggle={onToggle} onUpgrade={onUpgrade} onSell={onSell} />
               ))}
             </ul>
           </Panel>

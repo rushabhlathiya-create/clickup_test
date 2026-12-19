@@ -1,5 +1,5 @@
 // Banking Management Game: approve loans, set rates, manage deposits and liquidity. Amounts are in $ thousands.
-import { clamp, clone, fail, gauss, note, rngFor, weightedPick } from "./common.js";
+import { allNum, baseValid, clamp, clone, fail, gauss, isInt, isList, isNum, isObj, isStr, note, rngFor, weightedPick } from "./common.js";
 
 export const RESERVE_RATIO = 0.1;
 export const MIN_CAPITAL = 0.08;
@@ -204,4 +204,21 @@ export function endQuarter(state) {
   rollEvent(s);
   s.queue = makeQueue(s);
   return { ...s, notice: s.eventText ? { type: "warn", text: s.eventText } : null };
+}
+
+const QUARTERS = [12, 16, 24];
+const MACROS = ["run", "rates_up", "rates_down", "recession", "boom"];
+
+// Saved snapshots may be any JSON from the server: accept only a well-formed, still-running bank run.
+export function validate(s) {
+  if (!baseValid(s, "bank") || !(s.difficulty in DIFFICULTY)) return false;
+  if (!QUARTERS.includes(s.quarters) || !isInt(s.quarter, 1, s.quarters) || !isInt(s.nextId)) return false;
+  if (!allNum(s, ["reserves", "deposits", "borrowed", "baseRate", "spread", "depositRate", "startEquity"])) return false;
+  if (s.deposits < 0 || s.borrowed < 0 || s.borrowed > CENTRAL_LIMIT || s.baseRate < 0 || s.baseRate > 0.2 || s.spread < 0 || s.spread > 0.2 || s.depositRate < 0 || s.depositRate > 0.3) return false;
+  if (!isList(s.loans, 200) || !s.loans.every((l) => allNum(l, ["principal", "rate", "pd"]) && l.principal >= 0 && isInt(l.id) && isStr(l.name) && isInt(l.remaining, 0, 1000) && typeof l.collateral === "boolean")) return false;
+  const app = (a) => allNum(a, ["amount", "creditScore", "dti", "income", "hidden"]) && isInt(a.id) && isStr(a.name) && isStr(a.purpose) && isInt(a.term, 1, 1000) && typeof a.collateral === "boolean";
+  if (!isList(s.queue, 50) || !s.queue.every(app)) return false;
+  if (s.macro !== null && !(isObj(s.macro) && MACROS.includes(s.macro.id) && isStr(s.macro.text) && isInt(s.macro.left, 0, 10) && isNum(s.macro.defaultMult))) return false;
+  if (!isStr(s.eventText ?? "")) return false;
+  return isList(s.history, 100) && s.history.every((h) => allNum(h, ["quarter", "interest", "costs", "losses", "profit", "equity", "ratio"]) && typeof h.forced === "boolean");
 }

@@ -1,8 +1,8 @@
 import { clamp, createParticles, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
-  applyDamage, boundsRect, clone, collideBodies, crashFx, createCar, cruise, damageFx, drawBar, drawBox, drawCar, driveCar,
-  driveInput, health, makeBox, stepFree, toKmh, vehicleFor,
+  applyDamage, boundsRect, collideBodies, crashFx, createCar, cruise, damageFx, drawBar, drawBox, drawCar, driveCar,
+  driveInput, health, isNum, isObj, makeBox, overlay, packBody, pickKey, r2, restoreResult, stepFree, toKmh, unpackBody, VEHICLES, vehicleFor,
 } from "./crashKit.js";
 
 // Car Crash Simulator: realistic top-down driving in a crash environment, complete three challenges
@@ -95,20 +95,59 @@ export const ENVIRONMENTS = {
 };
 export const environmentOptions = Object.entries(ENVIRONMENTS).map(([value, e]) => ({ value, label: e.label }));
 
-export function makeChallenges(base, difficulty = "normal") {
+// The target-speed goal is capped at 70% of the chosen vehicle's top speed (boost is disabled here) so it is always reachable.
+export function makeChallenges(base, difficulty = "normal", vehicle = "sedan") {
   const f = DIFFICULTY[difficulty] ?? 1;
   const list = [
     { type: "pileup", goal: Math.max(1, Math.round(base.pileup * f)), label: "Cars colliding with each other" },
-    { type: "target", goal: Math.round(base.speed * f), label: "Hit a target at km/h" },
+    { type: "target", goal: Math.max(1, Math.round(Math.min(base.speed * f, 0.7 * toKmh(vehicleFor(vehicle).top)))), label: "Hit a target at km/h" },
     { type: "damage", goal: Math.round(base.damage * f), label: "Total damage dealt" },
   ];
   return list.map((c) => ({ ...c, progress: 0, done: false }));
 }
 
+// Compact save: dynamic body data only. Scenery, obstacles and challenge goals are rebuilt from the saved keys.
+export function packState(s) {
+  return {
+    env: s.env, vehicle: s.vehicle, difficulty: s.difficulty, time: r2(s.time), impactScore: s.impactScore, bonus: s.bonus, cooldown: r2(s.cooldown),
+    damageDealt: r2(s.damageDealt), crashes: s.crashes, result: s.result, pairs: Object.keys(s.pairs),
+    player: packBody(s.player), npcs: s.npcs.map(packBody),
+    props: s.props.map((p) => ({ ...packBody(p), st: p.struckAt === undefined ? undefined : r2(p.struckAt) })),
+    challenges: s.challenges.map((c) => [r2(c.progress), c.done ? 1 : 0]),
+  };
+}
+
+const SCREEN_BOX = { x: [-80, W + 80], y: [-80, H + 80] };
+
+export function restoreState(saved, settings) {
+  const envKey = isObj(saved) ? pickKey(ENVIRONMENTS, saved.env, "intersection") : pickKey(ENVIRONMENTS, settings.environment, "intersection");
+  const live = isObj(saved) ? { vehicle: saved.vehicle, difficulty: saved.difficulty } : settings;
+  const s = newState({ ...settings, ...live, vehicle: pickKey(VEHICLES, live.vehicle, "sedan"), difficulty: pickKey(DIFFICULTY, live.difficulty, "normal") }, ENVIRONMENTS[envKey]);
+  s.env = envKey;
+  if (!isObj(saved)) return s;
+  unpackBody(s.player, saved.player, SCREEN_BOX);
+  const bodies = (list, fresh) => { if (Array.isArray(list) && list.length === fresh.length) fresh.forEach((b, i) => unpackBody(b, list[i], SCREEN_BOX)); };
+  bodies(saved.npcs, s.npcs);
+  bodies(saved.props, s.props);
+  if (Array.isArray(saved.props) && saved.props.length === s.props.length) s.props.forEach((p, i) => { if (isNum(saved.props[i]?.st)) p.struckAt = Math.max(0, Math.min(1000, saved.props[i].st)); });
+  overlay(s, saved, { time: [0, TIME_LIMIT * 2], impactScore: [0, 1e6, true], bonus: [0, 1e6, true], cooldown: [0, IMPACT_COOLDOWN], damageDealt: [0, 1e6], crashes: [0, 1e6, true] });
+  if (Array.isArray(saved.pairs)) {
+    for (const k of saved.pairs.slice(0, 200)) if (typeof k === "string" && /^\d{1,2}-\d{1,2}$/.test(k)) s.pairs[k] = true;
+  }
+  if (Array.isArray(saved.challenges)) {
+    s.challenges.forEach((c, i) => {
+      const p = saved.challenges[i];
+      if (Array.isArray(p) && isNum(p[0])) { c.progress = Math.max(0, Math.min(1e6, p[0])); c.done = p[1] === 1; }
+    });
+  }
+  s.result = restoreResult(saved.result);
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const env = ENVIRONMENTS[settings.environment] ?? ENVIRONMENTS.intersection;
+  const s = restoreState(saved, settings);
+  const env = ENVIRONMENTS[s.env];
   const particles = createParticles(260);
-  const s = saved ?? newState(settings, env);
   const game = {
     level: 1,
     over: s.result ?? null,
@@ -119,7 +158,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       { label: "Car", value: `${Math.round(health(s.player))}%` },
       { label: "Time", value: `${Math.max(0, Math.ceil(TIME_LIMIT - s.time))}s` },
     ],
-    snapshot: () => clone(s),
+    snapshot: () => packState(s),
     update(dt, input) {
       if (game.over) return;
       const events = step(s, dt, { ...driveInput(input.down), boost: false });
@@ -143,11 +182,13 @@ export function newState(settings, env) {
   player.isPlayer = true;
   return {
     player, npcs: built.npcs, props: built.props, obstacles: built.obstacles,
-    challenges: makeChallenges(built.base, settings.difficulty),
+    challenges: makeChallenges(built.base, settings.difficulty, settings.vehicle),
+    env: Object.keys(ENVIRONMENTS).find((k) => ENVIRONMENTS[k] === env), vehicle: pickKey(VEHICLES, settings.vehicle, "sedan"), difficulty: pickKey(DIFFICULTY, settings.difficulty, "normal"),
     time: 0, impactScore: 0, bonus: 0, cooldown: 0, pairs: {}, damageDealt: 0, crashes: 0, result: null,
   };
 }
 
+const isCruising = (n) => n.cruise > 0 && health(n) > 35;
 const keyOf = (i, j) => `${i}-${j}`;
 
 // One physics + rules step. Returns the impacts that happened (for effects).
@@ -158,7 +199,7 @@ export function step(s, dt, ctrl) {
   driveCar(s.player, dt, ctrl);
   const bounds = { x: 0, y: 0, w: W, h: H };
   for (const n of s.npcs) {
-    if (n.cruise > 0 && health(n) > 35) {
+    if (isCruising(n)) {
       cruise(n, dt, n.cruise);
       if (n.x < -70) n.x = W + 70; else if (n.x > W + 70) n.x = -70;
       if (n.y < -70) n.y = H + 70; else if (n.y > H + 70) n.y = -70;
@@ -179,7 +220,7 @@ export function step(s, dt, ctrl) {
     if (a.kind === "car" && b.kind === "car" && a !== s.player && b !== s.player && hit.speed > 45) s.pairs[keyOf(Math.min(ai, bi), Math.max(ai, bi))] = true;
     const target = a.kind === "target" ? a : b.kind === "target" ? b : null;
     if (target && (a === s.player || b === s.player)) target.struckAt = Math.max(target.struckAt ?? 0, toKmh(hit.speed));
-    if (s.cooldown <= 0) {
+    if (s.cooldown <= 0 && (a === s.player || b === s.player)) {
       s.impactScore += Math.round(clamp(toKmh(hit.speed) * 0.5, 1, MAX_IMPACT_POINTS));
       s.cooldown = IMPACT_COOLDOWN;
     }
@@ -193,7 +234,7 @@ export function step(s, dt, ctrl) {
         events.push({ point: wall.point, speed: wall.speed });
         applyDamage(s.player, wall.point, wall.speed, Infinity, { scale: 0.6 });
       }
-    } else boundsRect(movers[i], bounds, 0.4);
+    } else if (!isCruising(movers[i])) boundsRect(movers[i], bounds, 0.4); // cruising traffic wraps around instead
   }
   updateChallenges(s);
   if (health(s.player) <= 0) s.result = { completed: false, summary: `Your car was wrecked. ${doneCount(s)}/${s.challenges.length} challenges done.` };

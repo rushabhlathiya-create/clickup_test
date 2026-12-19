@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { setMasterSound } from "../platform/sound.js";
 import { getUserPrefs, listCategories, listGames } from "../data/platformDb.js";
 import GameLauncher from "../platform/GameLauncher.jsx";
 import Dashboard from "./Dashboard.jsx";
@@ -22,13 +23,14 @@ export default function Platform() {
   }, []);
 
   useEffect(() => {
-    load();
     getUserPrefs().then(setPrefs).catch(() => {});
-  }, [load]);
+  }, []);
 
-  // Refresh "recently played" / best scores whenever we come back from a game.
+  // Load on first render (any route) and refresh "recently played" / best scores whenever we come back home.
+  const firstLoad = useRef(true);
   useEffect(() => {
-    if (route.name === "home") load();
+    if (route.name === "home" || firstLoad.current) load();
+    firstLoad.current = false;
   }, [route.name, load]);
 
   useEffect(() => {
@@ -39,7 +41,17 @@ export default function Platform() {
     document.body.classList.toggle("gx-touch-on", prefs.touchControls === "on");
     document.body.classList.toggle("gx-touch-off", prefs.touchControls === "off");
     document.documentElement.toggleAttribute("data-reduce-motion", !!prefs.reducedMotion);
+    setMasterSound(prefs.sound !== false);
   }, [prefs]);
+  // Don't leak one user's display preferences into the login page or the next session.
+  useEffect(
+    () => () => {
+      document.body.classList.remove("gx-touch-on", "gx-touch-off");
+      document.documentElement.removeAttribute("data-reduce-motion");
+      setMasterSound(true);
+    },
+    []
+  );
 
   const play = useCallback((id) => go(`#/play/${id}`), [go]);
 

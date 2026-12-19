@@ -39,3 +39,24 @@ test("snapshot round-trips", () => {
   const again = create({ saved: g.snapshot(), random: () => 0.5 });
   assert.equal(again.state.distance, g.state.distance);
 });
+
+test("traffic that drifts far above the top of the screen is removed", () => {
+  const g = make({});
+  g.state.spawnIn = 99;
+  g.state.traffic = [{ lane: 0, y: -62 * 3 - 5, speed: 40, scored: false, color: "red" }, { lane: 0, y: 100, speed: 20, scored: false, color: "red" }];
+  g.update(1 / 60, { down: {} });
+  assert.equal(g.state.traffic.length, 1);
+});
+
+test("empty, garbage and NaN saves do not throw and scroll is normalised", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { x: NaN, speed: "fast", scroll: NaN, traffic: [{ lane: NaN, y: NaN }, null, 5, { lane: 99, y: 1e12, color: { a: 1 } }], nitro: Infinity };
+  for (const saved of [{}, { garbage: 1 }, nan, { traffic: "no", scroll: 1e15 }, { scroll: -1e9, traffic: {} }, [], 3]) {
+    const again = create({ settings: {}, saved, random: () => 0.5 });
+    again.update(1 / 60, { down: { up: true } });
+    again.render(stub);
+    again.hud();
+    assert.ok(Number.isFinite(again.score) && Array.isArray(again.state.traffic));
+    assert.ok(again.state.scroll >= 0 && again.state.scroll < 80);
+  }
+});

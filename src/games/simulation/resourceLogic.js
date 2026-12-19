@@ -56,6 +56,24 @@ export function createColony({ days = 30, difficulty = "normal", start = "standa
   };
 }
 
+const isNum = (n, lo = 0, hi = 1e9) => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+
+// Validates untrusted saved data; returns the colony or null when it cannot be trusted.
+export function restoreColony(saved) {
+  if (!isObj(saved)) return null;
+  if (!isNum(saved.days, 5, 1000) || !isNum(saved.day, 1, saved.days + 1) || !isNum(saved.pop, 0, 1e6) || !isNum(saved.starve, 0, 1e4) || !isNum(saved.seed, 0, 2 ** 32)) return null;
+  if (typeof saved.difficulty !== "string" || !Object.hasOwn(DIFFICULTY, saved.difficulty)) return null;
+  if (!isObj(saved.res) || !RESOURCES.every((r) => isNum(saved.res[r]))) return null;
+  if (!isObj(saved.buildings) || !Object.keys(BUILDINGS).every((b) => isNum(saved.buildings[b], 0, 1000))) return null;
+  if (!isObj(saved.jobs) || !Object.keys(JOBS).every((j) => isNum(saved.jobs[j], 0, 1e6))) return null;
+  if (!Array.isArray(saved.active) || !saved.active.every((e) => isObj(e) && typeof e.type === "string" && isNum(e.left, 0, 100))) return null;
+  if (!Array.isArray(saved.log) || !saved.log.every((l) => typeof l === "string")) return null;
+  if (saved.warning != null && !Object.hasOwn(EVENT_TEXT, saved.warning)) return null;
+  if (saved.over != null && (!isObj(saved.over) || typeof saved.over.summary !== "string")) return null;
+  return clone({ ...saved, events: saved.events !== false, warning: saved.warning ?? null, over: saved.over ?? null });
+}
+
 const clone = (s) => JSON.parse(JSON.stringify(s));
 export const housing = (s) => BASE_HOUSING + s.buildings.house * HOUSE_ROOM;
 export const slotsFor = (s, job) => s.buildings[JOBS[job].building] * JOBS[job].slots;
@@ -184,6 +202,9 @@ function resolveDay(s, { roll = true } = {}) {
     s.pop -= lost;
     s.starve++;
     say(`Starvation! ${lost} colonist${lost === 1 ? "" : "s"} died (day ${s.starve} of hunger).`);
+    // Deaths free no posts: re-clamp jobs so assigned workers never exceed the survivors.
+    let left = s.pop;
+    for (const j of Object.keys(JOBS)) { s.jobs[j] = Math.min(s.jobs[j], left); left -= s.jobs[j]; }
   }
   // Growth.
   if (s.starve === 0 && s.pop > 0) {

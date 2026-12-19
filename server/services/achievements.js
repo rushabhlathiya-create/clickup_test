@@ -21,9 +21,11 @@ export async function unlockAchievements(c, userId, gameId, { score, completed }
     total_seconds: Number(all.totalSeconds),
     total_runs: Number(all.totalRuns),
   };
-  const unlocked = candidates.filter((a) => value[a.metric] >= a.threshold);
-  for (const a of unlocked) {
-    await c.execute("INSERT IGNORE INTO user_achievements (user_id, achievement_id) VALUES (?, ?)", [userId, a.id]);
+  const unlocked = [];
+  for (const a of candidates.filter((x) => value[x.metric] >= x.threshold)) {
+    // Only report achievements this request actually inserted (a concurrent run may have won the race).
+    const [ins] = await c.execute("INSERT IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, UTC_TIMESTAMP())", [userId, a.id]);
+    if (ins.affectedRows) unlocked.push(a);
   }
   return unlocked.map((a) => ({ id: a.id, gameId: a.game_id, title: a.title, description: a.description, icon: a.icon, points: a.points }));
 }

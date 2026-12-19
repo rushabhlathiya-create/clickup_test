@@ -26,11 +26,10 @@ export function toolAtPanel(px, py) {
 }
 
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const city = saved?.city
-    ? restore(saved.city)
-    : createCity({ size: settings.size, terrain: settings.terrain, difficulty: settings.difficulty, years: Number(settings.years) || 15, random });
+  const city = (saved?.city ? restore(saved.city) : null)
+    ?? createCity({ size: settings.size, terrain: settings.terrain, difficulty: settings.difficulty, years: Number(settings.years) || 15, random });
   const cell = MAP_W / city.cols;
-  const ui = { tool: saved?.tool ?? "road", fast: false, acc: saved?.acc ?? 0, hover: null, lastPaint: -1, message: "", messageT: 0, stats: evaluate(city), taxHold: 0 };
+  const ui = { tool: TOOL_ORDER.includes(saved?.tool) ? saved.tool : "road", fast: false, acc: Number.isFinite(saved?.acc) ? clamp(saved.acc, 0, 1000) : 0, hover: null, lastPaint: -1, message: "", messageT: 0, stats: evaluate(city), taxHold: 0 };
   city.happiness = happinessOf(city, ui.stats);
 
   const say = (msg) => { ui.message = msg; ui.messageT = 2.2; };
@@ -53,7 +52,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       if (game.over) return;
       ui.messageT = Math.max(0, ui.messageT - dt);
       const p = input.pointer;
-      ui.hover = p.inside !== false && p.x >= 0 && p.x < MAP_W ? { x: Math.floor(p.x / cell), y: Math.floor(p.y / cell) } : null;
+      ui.hover = (p.clicked || p.down || p.inside !== false) && p.x >= 0 && p.x < MAP_W ? { x: Math.floor(p.x / cell), y: Math.floor(p.y / cell) } : null;
       if (input.pressed.extra) ui.tool = TOOL_ORDER[(TOOL_ORDER.indexOf(ui.tool) + 1) % TOOL_ORDER.length];
       if (input.pressed.action) ui.fast = !ui.fast;
       if (input.pressed.right) city.tax = clamp(city.tax + 1, 0, 20);

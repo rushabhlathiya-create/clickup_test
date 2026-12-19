@@ -12,17 +12,31 @@ const DEFAULT_MAX_SCORE = 1_000_000;
 const SCORE_SLACK = 50;
 const MAX_SESSION_SEC = 6 * 60 * 60;
 const MAX_OPEN_SESSIONS = 100;
+const MAX_STARTS_PER_MINUTE = 30;
+const MIN_SESSION_SEC = 2; // a finish sooner than this cannot be a real run (stops start/finish loops)
 
 router.post(
   "/",
   wrap(async (req, res) => {
     if (req.game.status !== "active") throw new HttpError(403, "This game is not available yet.");
     if (req.game.config.scoring === "distance") throw new HttpError(400, "This game saves scores directly.");
-    // Housekeeping: abandoned sessions older than a day are dropped.
-    await getPool().execute("DELETE FROM game_sessions WHERE user_id = ? AND status = 'active' AND started_at < UTC_TIMESTAMP() - INTERVAL 1 DAY", [req.user.id]);
+    const b = isObj(req.body) ? req.body : {};
+    const pool = getPool();
+    const [[{ recent }]] = await pool.execute("SELECT COUNT(*) AS recent FROM game_sessions WHERE user_id = ? AND started_at > UTC_TIMESTAMP() - INTERVAL 1 MINUTE", [req.user.id]);
+    if (recent >= MAX_STARTS_PER_MINUTE) throw new HttpError(429, "Too many game starts. Please wait a moment.");
+    // A new start supersedes this user's unfinished sessions of the same game (restart, exit, closed tab),
+    // and old unfinished/finished rows elsewhere are pruned.
+    await pool.execute("DELETE FROM game_sessions WHERE user_id = ? AND game_id = ? AND status = 'active'", [req.user.id, req.game.id]);
+    await pool.execute("DELETE FROM game_sessions WHERE user_id = ? AND ((status = 'active' AND started_at < UTC_TIMESTAMP() - INTERVAL 1 DAY) OR (status = 'finished' AND started_at < UTC_TIMESTAMP() - INTERVAL 90 DAY))", [req.user.id]);
+    // Continuing a saved run: credit the play time already spent in it so the score cap covers the whole run.
+    let carried = 0;
+    if (b.resume === true) {
+      const [prog] = await pool.execute("SELECT played_seconds FROM game_progress WHERE user_id = ? AND game_id = ?", [req.user.id, req.game.id]);
+      carried = prog[0]?.played_seconds ?? 0;
+    }
     const [[{ open }]] = await getPool().execute("SELECT COUNT(*) AS open FROM game_sessions WHERE user_id = ? AND status = 'active'", [req.user.id]);
     if (open >= MAX_OPEN_SESSIONS) throw new HttpError(429, "Too many unfinished sessions. Finish or wait for old ones to expire.");
-    const [ins] = await getPool().execute("INSERT INTO game_sessions (user_id, game_id, started_at) VALUES (?, ?, UTC_TIMESTAMP(3))", [req.user.id, req.game.id]);
+    const [ins] = await getPool().execute("INSERT INTO game_sessions (user_id, game_id, started_at, carried_seconds) VALUES (?, ?, UTC_TIMESTAMP(3), ?)", [req.user.id, req.game.id, carried]);
     // Starting a game counts as "recently played" even if it is never finished.
     await getPool().execute(
       `INSERT INTO user_game_stats (user_id, game_id, last_played_at) VALUES (?, ?, UTC_TIMESTAMP())
@@ -48,7 +62,7 @@ router.post(
 
     const out = await withTransaction(async (c) => {
       const [sess] = await c.execute(
-        "SELECT id, status, started_at, TIMESTAMPDIFF(MICROSECOND, started_at, UTC_TIMESTAMP(3)) / 1000000 AS wall FROM game_sessions WHERE id = ? AND user_id = ? AND game_id = ? FOR UPDATE",
+        "SELECT id, status, started_at, carried_seconds, TIMESTAMPDIFF(MICROSECOND, started_at, UTC_TIMESTAMP(3)) / 1000000 AS wall FROM game_sessions WHERE id = ? AND user_id = ? AND game_id = ? FOR UPDATE",
         [id, req.user.id, req.game.id]
       );
       if (!sess.length) throw new HttpError(404, "Session not found.");
@@ -57,11 +71,14 @@ router.post(
       if (sess[0].status === "finished") {
         // Idempotent retry of a finished session: report the stored run, count nothing twice.
         const [[row]] = await c.execute("SELECT id, score FROM scores WHERE session_id = ?", [id]);
+        if (!row) throw new HttpError(409, "This session's score was deleted.");
         return { id: row.id, score: row.score, isNewBest: false, highScore: before.high_score, unlocked: [], duplicate: true };
       }
       const wall = Math.max(Number(sess[0].wall), 0);
-      if (activeSeconds > wall + 2) throw new HttpError(400, "Reported play time exceeds the session length.");
-      if (cfg.maxScorePerSecond && score > cfg.maxScorePerSecond * wall + SCORE_SLACK) {
+      if (wall < MIN_SESSION_SEC) throw new HttpError(400, "The run was too short to record.");
+      const total = wall + sess[0].carried_seconds; // time on the clock for the whole run, including a continued save
+      if (activeSeconds > total + 2) throw new HttpError(400, "Reported play time exceeds the session length.");
+      if (cfg.maxScorePerSecond && score > cfg.maxScorePerSecond * total + SCORE_SLACK) {
         throw new HttpError(400, "Score is not achievable in the elapsed time.");
       }
       const [ins] = await c.execute(

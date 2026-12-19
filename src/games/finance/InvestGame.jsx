@@ -1,13 +1,13 @@
 import { memo, useMemo, useState } from "react";
-import { ASSETS, REGIMES, TRADE_COST, advanceYear, createGame, investScore, setAllocation, sharpe, turnover, weightSum } from "./investLogic.js";
+import { ASSETS, REGIMES, TRADE_COST, advanceYear, createGame, investScore, setAllocation, sharpe, turnover, weightSum, validate } from "./investLogic.js";
 import { isSaved, money, newSeed, pct } from "./common.js";
 import { Frame, LineChart, Panel, Slider } from "./parts.jsx";
 import useUiGame from "./useUiGame.js";
 
-function InvestGame({ settings, saved, onScore, onSnapshot, onFinish }) {
+function InvestGame({ settings, saved, paused, onScore, onSnapshot, onFinish }) {
   const { state: s, act } = useUiGame({
-    init: () => (isSaved(saved, "invest") ? saved : createGame({ settings, seed: newSeed() })),
-    scoreOf: investScore, levelOf: (x) => x.year + 1, onScore, onSnapshot, onFinish,
+    init: () => (isSaved(saved, "invest", validate) ? saved : createGame({ settings, seed: newSeed() })),
+    scoreOf: investScore, levelOf: (x) => x.year + 1, paused, onScore, onSnapshot, onFinish,
   });
   const [draft, setDraft] = useState(() => ({ ...s.weights }));
   const total = weightSum(draft);

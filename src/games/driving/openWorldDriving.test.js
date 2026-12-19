@@ -114,3 +114,15 @@ test("snapshot round-trips and rebuilds the same city", () => {
   assert.deepEqual(again.state, g.state);
   assert.deepEqual(again.world.blocks, g.world.blocks);
 });
+
+test("empty, garbage and NaN saves do not throw", () => {
+  const stub = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  const nan = { seed: NaN, car: { x: NaN, y: 1e12 }, traffic: [{ i: NaN }, null, { i: 0, j: 0, ni: 5, nj: 5 }, { i: 1, j: 1, ni: 2, nj: 1, t: NaN, color: 5 }], obj: { kind: "x", x: NaN }, timeLeft: NaN };
+  for (const saved of [{}, { garbage: 1 }, nan, { traffic: "no", obj: 3 }, [], 4]) {
+    const g = create({ settings: {}, saved, random: createRandom(3) });
+    g.update(1 / 60, { down: { up: true } });
+    g.render(stub);
+    g.hud();
+    assert.ok(Number.isFinite(g.score) && Number.isFinite(g.state.timeLeft) && Number.isFinite(g.state.car.x) && Array.isArray(g.state.traffic));
+  }
+});

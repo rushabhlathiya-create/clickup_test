@@ -1,5 +1,6 @@
 import { clamp, createParticles, rectsOverlap, roundRect, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
+import { isNum, isObj, overlay, safeColor } from "./restore.js";
 
 // Highway Racing: five-lane highway, overtake traffic for near-miss bonuses, nitro on a limited tank.
 export const W = 800;
@@ -16,10 +17,34 @@ export const VEHICLES = {
 };
 const DENSITY = { light: 1.6, normal: 1.1, heavy: 0.75 }; // seconds between spawns
 
+const normScroll = (n) => ((n % 80) + 80) % 80;
+const createState = () => ({ x: laneX(2), speed: 30, distance: 0, bonus: 0, nitro: 100, traffic: [], spawnIn: 1, scroll: 0, nearMisses: 0, time: 0 });
+
+// Validates a save on top of fresh defaults: finite clamped numbers, a sanitised traffic array, normalised scroll.
+export function restoreState(saved) {
+  const s = createState();
+  if (!isObj(saved)) return s;
+  overlay(s, saved, {
+    x: [ROAD_X + CAR_W / 2 + 4, ROAD_X + ROAD_W - CAR_W / 2 - 4], speed: [15, 200], distance: [0, 1e9], bonus: [0, 1e7, true], nitro: [0, 100],
+    spawnIn: [0, 10], nearMisses: [0, 1e6, true], time: [0, 1e7],
+  });
+  if (isNum(saved.scroll)) s.scroll = normScroll(saved.scroll);
+  if (Array.isArray(saved.traffic)) {
+    s.traffic = saved.traffic.slice(0, 40).filter(isObj).map((t) => ({
+      lane: isNum(t.lane) ? Math.max(0, Math.min(LANES - 1, Math.round(t.lane))) : 0,
+      y: isNum(t.y) ? clamp(t.y, -CAR_H * 3, H + CAR_H) : -CAR_H,
+      speed: isNum(t.speed) ? clamp(t.speed, 0, 60) : 20,
+      scored: t.scored === true,
+      color: safeColor(t.color, "#94a3b8"),
+    }));
+  }
+  return s;
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const v = VEHICLES[settings.vehicle] ?? VEHICLES.sports;
   const gap = DENSITY[settings.traffic] ?? DENSITY.normal;
-  const s = saved ?? { x: laneX(2), speed: 30, distance: 0, bonus: 0, nitro: 100, traffic: [], spawnIn: 1, scroll: 0, nearMisses: 0, time: 0 };
+  const s = restoreState(saved);
   const particles = createParticles(120);
   const game = {
     level: 1,
@@ -80,7 +105,7 @@ export function step(s, dt, keys, v, gap, random, game, particles) {
       s.bonus += 25;
     }
   }
-  s.traffic = s.traffic.filter((t) => t.y < H + CAR_H);
+  s.traffic = s.traffic.filter((t) => t.y < H + CAR_H && t.y > -CAR_H * 3);
 }
 
 function drawFrame(ctx, s, v, particles, game) {
@@ -93,7 +118,7 @@ function drawFrame(ctx, s, v, particles, game) {
   ctx.fillRect(ROAD_X + ROAD_W, 0, 4, H);
   ctx.fillStyle = "#cbd5e1";
   for (let i = 1; i < LANES; i++) {
-    for (let y = -80 + s.scroll; y < H; y += 80) ctx.fillRect(ROAD_X + LANE_W * i - 2, y, 4, 44);
+    for (let y = -80 + normScroll(s.scroll); y < H; y += 80) ctx.fillRect(ROAD_X + LANE_W * i - 2, y, 4, 44);
   }
   for (const t of s.traffic) drawCar(ctx, laneX(t.lane), t.y, t.color);
   drawCar(ctx, s.x, H - 110, v.color, game.over ? "#000" : null);

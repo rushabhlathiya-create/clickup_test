@@ -9,7 +9,7 @@ export async function loadData(db, userId, game) {
   const [[stats], [last], [prog]] = await Promise.all([
     db.execute("SELECT high_score, games_played, total_distance, total_seconds, completions, prefs FROM user_game_stats WHERE user_id = ? AND game_id = ?", [userId, gameId]),
     db.execute("SELECT id, score, level, distance, COALESCE(played_at, created_at) AS created_at FROM scores WHERE user_id = ? AND game_id = ? ORDER BY COALESCE(played_at, created_at) DESC, id DESC LIMIT 1", [userId, gameId]),
-    db.execute("SELECT state FROM game_progress WHERE user_id = ? AND game_id = ?", [userId, gameId]),
+    db.execute("SELECT state, played_seconds FROM game_progress WHERE user_id = ? AND game_id = ?", [userId, gameId]),
   ]);
   const s = stats[0];
   return {
@@ -20,6 +20,7 @@ export async function loadData(db, userId, game) {
     completions: s?.completions ?? 0,
     lastRun: last[0] ? scoreRow(last[0]) : null,
     progress: prog[0] ? parsePrefs(prog[0].state) : null,
+    progressSeconds: prog[0]?.played_seconds ?? 0,
     prefs: { ...defaultPrefs(game.config), ...parsePrefs(s?.prefs) },
   };
 }

@@ -3,6 +3,20 @@ import { clearProgress, getGameData, saveProgress, savePrefs } from "../data/gam
 import { finishSession, startSession } from "../data/platformDb.js";
 
 const AUTOSAVE_MS = 15_000;
+const START_RETRY_MS = [0, 800, 2500, 6000, 12000];
+
+// Session start is best effort and retried on network/server errors; null means scores cannot be saved.
+async function startWithRetry(gameId, resume) {
+  for (const wait of START_RETRY_MS) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      return await startSession(gameId, resume);
+    } catch (e) {
+      if (e.status && e.status < 500) return null;
+    }
+  }
+  return null;
+}
 
 // Common lifecycle for every catalog game: load saved data -> start -> pause/resume -> restart -> finish/exit.
 // The game itself (canvas module or UI component) only reports score + result; everything else lives here.
@@ -47,23 +61,24 @@ export default function useGameSession(gameId, config) {
     };
   }, [gameId, config.settings]);
 
-  const activeSeconds = () => {
+  const activeSeconds = useCallback(() => {
     const live = statusRef.current === "running" ? performance.now() - resumedAtRef.current : 0;
     return Math.round((activeMsRef.current + live) / 1000);
-  };
+  }, []);
 
   const persistProgress = useCallback(
     (opts) => {
       const state = snapshotRef.current?.();
-      if (state && statusRef.current !== "over") return saveProgress(gameId, state, opts).catch(() => {});
+      if (state && statusRef.current !== "over") return saveProgress(gameId, state, { ...opts, playedSeconds: activeSeconds() }).catch(() => {});
       return Promise.resolve();
     },
-    [gameId]
+    [gameId, activeSeconds]
   );
 
   const begin = useCallback(
-    (saved) => {
-      activeMsRef.current = 0;
+    (saved, carriedSeconds = 0) => {
+      // A continued run keeps the play time already spent in it (also credited server-side).
+      activeMsRef.current = carriedSeconds * 1000;
       resumedAtRef.current = performance.now();
       snapshotRef.current = null;
       pendingFinish.current = null;
@@ -72,7 +87,7 @@ export default function useGameSession(gameId, config) {
       setRun((r) => ({ key: r.key + 1, saved }));
       setStatusBoth("running");
       // Session start is best effort: a failure only disables score saving, not play.
-      sessionRef.current = startSession(gameId).catch(() => null);
+      sessionRef.current = startWithRetry(gameId, !!saved);
     },
     [gameId]
   );
@@ -86,7 +101,7 @@ export default function useGameSession(gameId, config) {
     begin(null);
   }, [begin, data, gameId]);
 
-  const continueSaved = useCallback(() => begin(data?.progress ?? null), [begin, data]);
+  const continueSaved = useCallback(() => begin(data?.progress ?? null, data?.progressSeconds ?? 0), [begin, data]);
 
   const pause = useCallback(() => {
     if (statusRef.current !== "running") return;
@@ -104,7 +119,12 @@ export default function useGameSession(gameId, config) {
   const submit = useCallback(
     async (res) => {
       setSaveState("saving");
-      const session = await sessionRef.current;
+      let session = await sessionRef.current;
+      if (!session) {
+        // The session could not be created at the start (offline/server error): try again now.
+        session = await startWithRetry(gameId, false);
+        sessionRef.current = Promise.resolve(session);
+      }
       if (!session) return setSaveState("error");
       try {
         const out = await finishSession(gameId, session.sessionId, {
@@ -128,23 +148,23 @@ export default function useGameSession(gameId, config) {
   const finish = useCallback(
     (res) => {
       if (statusRef.current !== "running") return;
-      const full = { ...res, score: res.score ?? 0, activeSeconds: Math.min(activeSeconds() , 6 * 3600) };
+      const full = { ...res, score: res.score ?? 0, activeSeconds: Math.min(activeSeconds(), 6 * 3600) };
       activeMsRef.current += performance.now() - resumedAtRef.current;
       setStatusBoth("over");
       setResult(full);
       pendingFinish.current = full;
       submit(full);
     },
-    [submit]
+    [submit, activeSeconds]
   );
 
   const retrySave = useCallback(() => pendingFinish.current && submit(pendingFinish.current), [submit]);
 
   const restart = useCallback(() => {
-    persistProgress().then(() => clearProgress(gameId).catch(() => {}));
+    clearProgress(gameId).catch(() => {});
     setData((d) => d && { ...d, progress: null });
     begin(null);
-  }, [begin, gameId, persistProgress]);
+  }, [begin, gameId]);
 
   const updateSetting = useCallback(
     (key, value) => {

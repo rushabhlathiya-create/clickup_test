@@ -6,19 +6,28 @@ const STEP = 1 / 60;
 
 // Runs a canvas game module (see src/games/README.md for the contract).
 // Fixed-timestep update, requestAnimationFrame render, HUD published at ~8 Hz to avoid re-renders.
-function CanvasRunner({ module, settings, saved, paused, inputRef, snapshotRef, onHud, onFinish }) {
+function CanvasRunner({ module, settings, saved, paused, inputRef, snapshotRef, onHud, onFinish, onBadSave }) {
   const canvasRef = useRef(null);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const cb = useRef({ onHud, onFinish });
-  cb.current = { onHud, onFinish };
+  const cb = useRef({ onHud, onFinish, onBadSave });
+  cb.current = { onHud, onFinish, onBadSave };
   const { width = 800, height = 480 } = module;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     const input = inputRef.current;
-    const game = module.create({ settings, saved, random: createRandom() });
+    let game;
+    try {
+      game = module.create({ settings, saved, random: createRandom() });
+      game.hud?.();
+    } catch (err) {
+      // A saved run that no longer fits this game (old build / corrupt): drop it and start fresh.
+      if (!saved) throw err;
+      cb.current.onBadSave?.();
+      game = module.create({ settings, saved: null, random: createRandom() });
+    }
     snapshotRef.current = game.snapshot ? () => game.snapshot() : null;
 
     const toLogical = (e) => {
@@ -27,7 +36,7 @@ function CanvasRunner({ module, settings, saved, paused, inputRef, snapshotRef, 
       input.pointer.y = ((e.clientY - r.top) / r.height) * height;
     };
     const onMove = (e) => { toLogical(e); input.pointer.inside = true; };
-    const onDown = (e) => { toLogical(e); input.pointer.down = true; input.pointer.clicked = true; canvas.setPointerCapture?.(e.pointerId); };
+    const onDown = (e) => { toLogical(e); input.pointer.inside = true; input.pointer.down = true; input.pointer.clicked = true; canvas.setPointerCapture?.(e.pointerId); };
     const onUp = () => { input.pointer.down = false; };
     const onLeave = () => { input.pointer.inside = false; };
     canvas.addEventListener("pointermove", onMove);

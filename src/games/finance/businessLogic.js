@@ -1,5 +1,5 @@
 // Business Finance Simulator: run a small shop month by month (price, stock, staff, marketing, loans).
-import { clamp, clone, fail, gauss, note, rngFor, weightedPick } from "./common.js";
+import { allNum, baseValid, clamp, clone, fail, gauss, isInt, isList, isNum, isObj, isStr, note, rngFor, weightedPick } from "./common.js";
 
 export const UNIT_COST = 9;
 export const REF_PRICE = 20;
@@ -160,4 +160,20 @@ export function endMonth(state) {
   s.month += 1;
   rollEvent(s);
   return { ...s, notice: s.eventLog ? { type: "warn", text: s.eventLog } : null };
+}
+
+const MONTHS = [12, 18];
+const START_CASH = [5000, 10000, 20000];
+
+// Saved snapshots may be any JSON from the server: accept only a well-formed, still-running business run.
+export function validate(s) {
+  if (!baseValid(s, "business") || !(s.difficulty in DIFFICULTY)) return false;
+  if (!MONTHS.includes(s.months) || !isInt(s.month, 1, s.months) || !START_CASH.includes(s.startCash)) return false;
+  if (!allNum(s, ["cash", "inventory", "invCost", "reputation", "goalGain", "purchases", "loanFlow"]) || s.inventory < 0 || s.invCost <= 0 || s.reputation < 0) return false;
+  if (!isInt(s.staff, 0, MAX_STAFF) || !isInt(s.price, 8, 45) || !isNum(s.marketing) || s.marketing < 0 || s.marketing > MAX_MARKETING) return false;
+  if (!isNum(s.debt) || s.debt < 0 || s.debt > CREDIT_LIMIT) return false;
+  if (s.event !== null && !(isObj(s.event) && Object.hasOwn(EVENTS, s.event.id) && isStr(s.event.text) && isNum(s.event.costMult) && isNum(s.event.demandMult) && isInt(s.event.monthsLeft, -1, 100))) return false;
+  if (!isStr(s.eventLog ?? "")) return false;
+  const keys = ["month", "sold", "demand", "revenue", "cogs", "opex", "interest", "netIncome", "purchases", "loanFlow", "cash", "netWorth"];
+  return isList(s.history, 100) && s.history.every((h) => allNum(h, keys));
 }

@@ -1,5 +1,6 @@
 import { clamp, createParticles, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
+import { finite, isObj, list } from "./flightKit.js";
 
 // Flight Control Simulator: top-down air traffic control. Draw a route for each plane by dragging from it,
 // line it up with a runway and keep them apart. A mid-air collision (or an empty tank) ends the shift.
@@ -28,6 +29,30 @@ export const config = (settings = {}) => ({
 
 export function initState() {
   return { planes: [], nextId: 1, time: 0, spawnIn: 1.2, landed: 0, points: 0, breaches: 0, breachPairs: [], busy: [], drawing: null, over: false };
+}
+
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh shift.
+export function restoreState(saved, cfg) {
+  if (!isObj(saved) || !Array.isArray(saved.planes)) return initState();
+  const int = (v, def, hi) => Math.round(finite(v, def, 0, hi));
+  const planes = list(saved.planes, MAX_PLANES, (p) => {
+    if (!isObj(p) || !Object.hasOwn(PLANE_TYPES, p.type) || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.heading)) return null;
+    const rw = Math.round(finite(p.rw, -1, -1, 100));
+    const landing = p.state === "landing" && rw >= 0 && rw < cfg.runways.length;
+    return {
+      id: int(p.id, 0, 1e9), type: p.type, x: clamp(p.x, -1e4, 1e4), y: clamp(p.y, -1e4, 1e4), heading: wrapAngle(clamp(p.heading, -100, 100)),
+      path: list(p.path, MAX_PATH, (q) => (isObj(q) && Number.isFinite(q.x) && Number.isFinite(q.y) ? { x: clamp(q.x, -1e4, 1e4), y: clamp(q.y, -1e4, 1e4) } : null)),
+      fuel: finite(p.fuel, PLANE_TYPES[p.type].fuel, 0, 1000), state: landing ? "landing" : "air", rw: landing ? rw : -1, along: landing ? finite(p.along, 0, 0, 1e4) : 0,
+    };
+  });
+  const ids = new Set();
+  for (const p of planes) { while (ids.has(p.id)) p.id++; ids.add(p.id); }
+  const drawing = Number.isFinite(saved.drawing) && ids.has(saved.drawing) ? saved.drawing : null;
+  return {
+    planes, nextId: Math.max(int(saved.nextId, 1, 1e9), ...planes.map((p) => p.id + 1)), time: finite(saved.time, 0, 0, 1e7), spawnIn: finite(saved.spawnIn, 1.2, -10, 100),
+    landed: int(saved.landed, 0, 1e5), points: finite(saved.points, 0, 0, 1e6), breaches: int(saved.breaches, 0, 1e5), breachPairs: list(saved.breachPairs, 100, (k) => (typeof k === "string" ? k.slice(0, 24) : null)),
+    busy: list(saved.busy, cfg.runways.length, (b) => finite(b, 0, 0, 100)), drawing, over: false,
+  };
 }
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -167,7 +192,7 @@ function endGame(s, game, particles, at, summary) {
 
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const cfg = config(settings);
-  const s = saved ?? initState();
+  const s = saved ? restoreState(saved, cfg) : initState();
   const particles = createParticles(120);
   const game = {
     over: null,

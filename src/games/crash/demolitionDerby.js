@@ -1,8 +1,8 @@
 import { clamp, createParticles, text, wrapAngle } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
-  applyDamage, boundsCircle, clone, collideBodies, crashFx, createCar, damageFx, drawBar, drawCar, driveCar, driveInput, health,
-  numSetting, speedOf, stepFree, toKmh, vehicleFor, VEHICLES, zoneAt,
+  applyDamage, boundsCircle, collideBodies, crashFx, createCar, damageFx, drawBar, drawCar, driveCar, driveInput, health, isObj,
+  numSetting, overlay, packBody, pickKey, r2, restoreResult, speedOf, stepFree, toKmh, unpackBody, vehicleFor, VEHICLES, zoneAt,
 } from "./crashKit.js";
 
 // Demolition Derby: circular arena, you against 5-7 AI cars that chase and ram. Last car running wins.
@@ -32,10 +32,52 @@ export function newState(settings, random = Math.random) {
     const r = RADIUS - 60;
     const type = i === 0 ? (VEHICLES[settings.vehicle] ? settings.vehicle : "sedan") : AI_TYPES[(i - 1) % AI_TYPES.length];
     const car = createCar(type, CX + Math.cos(a) * r, CY + Math.sin(a) * r, a + Math.PI, { color: i === 0 ? v.color : AI_COLORS[(i - 1) % AI_COLORS.length] });
-    Object.assign(car, { id: i, wrecked: false, lastHitBy: null, ai: i === 0 ? null : { target: null, retarget: random() * 0.5, stuck: 0, reverse: 0, reverseSteer: 1 } });
+    Object.assign(car, { id: i, type, wrecked: false, lastHitBy: null, ai: i === 0 ? null : newAi(random) });
     cars.push(car);
   }
   return { cars, aggression: aggr, time: 0, points: 0, bonus: 0, kills: 0, boost: 100, result: null };
+}
+
+const ARENA_BOX = { x: [0, W], y: [0, H] };
+const newAi = (random) => ({ target: null, retarget: random() * 0.5, stuck: 0, reverse: 0, reverseSteer: 1 });
+
+// Compact save: rounded motion, zone damage, a few dents and the AI timers.
+export function packState(s) {
+  return {
+    aggression: s.aggression, time: r2(s.time), points: Math.round(s.points), bonus: Math.round(s.bonus), kills: s.kills, boost: r2(s.boost), result: s.result,
+    cars: s.cars.map((c) => ({
+      ...packBody(c), ty: c.type, wr: c.wrecked ? 1 : 0, lh: c.lastHitBy,
+      ai: c.ai ? { target: c.ai.target, retarget: r2(c.ai.retarget), stuck: r2(c.ai.stuck), reverse: r2(c.ai.reverse), reverseSteer: c.ai.reverseSteer } : undefined,
+    })),
+  };
+}
+
+export function restoreState(saved, settings, random) {
+  const ok = isObj(saved) && Array.isArray(saved.cars) && saved.cars.length >= 6 && saved.cars.length <= 8 && saved.cars.every(isObj);
+  const s = newState(ok ? { ...settings, opponents: saved.cars.length - 1 } : settings, random);
+  if (!ok) return s;
+  s.aggression = pickKey(AGGRESSION, saved.aggression, s.aggression);
+  s.cars.forEach((car, i) => {
+    const p = saved.cars[i];
+    const type = i === 0 ? pickKey(VEHICLES, p.ty, car.type) : car.type;
+    if (type !== car.type) {
+      const swap = createCar(type, car.x, car.y, car.h, { color: car.color });
+      Object.assign(swap, { id: car.id, wrecked: false, lastHitBy: null, ai: car.ai, type });
+      s.cars[i] = swap;
+    }
+    const c = s.cars[i];
+    unpackBody(c, p, ARENA_BOX);
+    c.wrecked = p.wr === 1;
+    c.lastHitBy = Number.isInteger(p.lh) && p.lh >= 0 && p.lh < s.cars.length ? p.lh : null;
+    if (c.ai && isObj(p.ai)) {
+      overlay(c.ai, p.ai, { retarget: [0, 5], stuck: [0, 5], reverse: [0, 5] });
+      c.ai.target = Number.isInteger(p.ai.target) && p.ai.target >= 0 && p.ai.target < s.cars.length ? p.ai.target : null;
+      c.ai.reverseSteer = p.ai.reverseSteer === -1 ? -1 : 1;
+    }
+  });
+  overlay(s, saved, { time: [0, TIME_LIMIT * 2], points: [0, 1e6, true], bonus: [0, 1e6, true], kills: [0, s.cars.length, true], boost: [0, 100] });
+  s.result = restoreResult(saved.result);
+  return s;
 }
 
 export const player = (s) => s.cars[0];
@@ -133,7 +175,7 @@ export function step(s, dt, ctrl) {
 
 export function create({ settings = {}, saved, random = Math.random } = {}) {
   const particles = createParticles(260);
-  const s = saved ?? newState(settings, random);
+  const s = restoreState(saved, settings, random);
   const game = {
     level: 1,
     over: s.result ?? null,
@@ -145,7 +187,7 @@ export function create({ settings = {}, saved, random = Math.random } = {}) {
       { label: "Boost", value: `${Math.round(s.boost)}%` },
       { label: "Speed", value: `${Math.round(toKmh(speedOf(player(s))))} km/h` },
     ],
-    snapshot: () => clone(s),
+    snapshot: () => packState(s),
     update(dt, input) {
       if (game.over) return;
       const events = step(s, dt, driveInput(input.down));

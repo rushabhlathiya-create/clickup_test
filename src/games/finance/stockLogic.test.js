@@ -79,3 +79,37 @@ test("score is the portfolio gain and snapshots round-trip", () => {
   assert.deepEqual(tickDay(JSON.parse(JSON.stringify(r))), tickDay(r));
   assert.equal(STOCKS.length, 8);
 });
+
+test("share quantity must be a safe integer within bounds", () => {
+  const s = make();
+  for (const q of [1e308, 1e6 + 1, 2 ** 60, 0, -1, 1.5, NaN]) {
+    assert.equal(buy(s, "NOVA", q).notice.type, "error");
+    assert.equal(shortSell(s, "NOVA", q).notice.type, "error");
+    assert.equal(sell(s, "NOVA", q).notice.type, "error");
+  }
+});
+
+test("short proceeds are reserved and cannot fund long positions", () => {
+  const s = shortSell(make(), "NOVA", 40);
+  const r = buy(s, "PIXL", maxAffordable(s, "PIXL") + 1);
+  assert.equal(r.notice.type, "error");
+  assert.ok(equity(buy(s, "PIXL", maxAffordable(s, "PIXL"))) > 0);
+});
+
+test("a margin call never leaves cash below zero", () => {
+  let s = shortSell(make({ startingCash: 5000 }), "NOVA", 20);
+  s = { ...s, prices: { ...s.prices, NOVA: s.prices.NOVA * 6 } };
+  const r = tickDay(s);
+  assert.ok(r.cash >= 0);
+  assert.equal(r.pos.NOVA, undefined);
+});
+
+test("saved snapshots are validated", async () => {
+  const { validate } = await import("./stockLogic.js");
+  const { isSaved } = await import("./common.js");
+  const s = make();
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "stock", validate), true);
+  for (const bad of [{ v: 1, kind: "stock" }, { ...s, prices: {} }, { ...s, pos: { NOVA: 1e308 } }, { ...s, days: 7 }, { ...s, hist: null }, { ...s, cash: null }, { ...s, events: [{}] }]) {
+    assert.equal(isSaved(bad, "stock", validate), false);
+  }
+});

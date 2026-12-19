@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  apply, createCompany, CREDIT_LIMIT, DEPARTMENTS, forecast, goalOf, HIRE_FEE, INDUSTRIES, MAX_STAFF, PROJECTS, salaryBill, scoreOf, SEVERANCE, valuationOf,
+  apply, createCompany, restoreCompany, CREDIT_LIMIT, DEPARTMENTS, forecast, goalOf, HIRE_FEE, INDUSTRIES, MAX_STAFF, PROJECTS, salaryBill, scoreOf, SEVERANCE, valuationOf,
 } from "./businessLogic.js";
 
 const make = (extra = {}) => createCompany({ industry: "software", difficulty: "normal", quarters: 8, seed: 42, ...extra });
@@ -154,4 +154,13 @@ test("a profit-minded strategy beats the normal goal while doing nothing does no
   while (!idle.over) idle = endQ(idle);
   assert.equal(smart.over.completed, true, smart.over.summary);
   assert.equal(idle.over.completed, false);
+});
+
+test("restoreCompany rejects garbage and partial saves", () => {
+  const good = JSON.parse(JSON.stringify(make()));
+  assert.ok(restoreCompany(good));
+  for (const g of [null, 1, "x", [], {}, { industry: "software" }]) assert.equal(restoreCompany(g), null);
+  for (const bad of [{ industry: "x" }, { difficulty: "x" }, { staff: null }, { staff: { rd: 1 } }, { rivals: undefined }, { history: {} }, { quarter: NaN }, { cash: "1" }, { project: { id: "nope", progress: 0 } }, { log: undefined }]) {
+    assert.equal(restoreCompany({ ...good, ...bad }), null, JSON.stringify(bad));
+  }
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CARDS, choose, createGame, endQuarter, lifeScore, netWorth, resilience, setLifestyle, setPlan, toggleInsurance, transfer } from "./lifeLogic.js";
+import { isSaved } from "./common.js";
+import { CARDS, choose, createGame, endQuarter, validate, lifeScore, netWorth, resilience, setLifestyle, setPlan, toggleInsurance, transfer } from "./lifeLogic.js";
 
 const make = (settings = {}, seed = 13) => createGame({ settings, seed });
 const quiet = (s) => ({ ...s, pending: null, eventText: "" });
@@ -42,7 +43,7 @@ test("insurance reduces the cost of a medical bill and job loss income", () => {
   const base = quiet(make());
   const insured = toggleInsurance(toggleInsurance(base, "health"), "income");
   assert.equal(insured.insurance.health && insured.insurance.income, true);
-  const lostJob = (s) => endQuarter({ ...s, jobLeft: 2, debts: [] });
+  const lostJob = (s) => endQuarter({ ...s, jobLeft: 2, jobCovered: s.insurance.income, debts: [] });
   const a = lostJob(base);
   const b = lostJob(insured);
   assert.ok(b.history[0].income > a.history[0].income);
@@ -85,4 +86,34 @@ test("deterministic and snapshot round-trips; lifestyle changes spending", () =>
   assert.ok(frugal.history[0].expenses < lavish.history[0].expenses);
   const mid = endQuarter(make({}, 2));
   assert.deepEqual(endQuarter(JSON.parse(JSON.stringify(quiet(mid)))), endQuarter(quiet(mid)));
+});
+
+test("income protection bought after the job loss does not pay out", () => {
+  const base = { ...quiet(make()), jobLeft: 2, jobCovered: false, debts: [] };
+  const late = toggleInsurance(base, "income");
+  assert.equal(endQuarter(late).history[0].income, 0);
+});
+
+test("cash is never negative at the start of a quarter, whatever event fires", () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    let s = { ...createGame({ seed }), cash: 0, emergency: 0, invest: 0 };
+    for (let i = 0; i < 6 && !s.over; i++) {
+      s = endQuarter({ ...s, pending: null });
+      assert.ok(s.cash >= 0, `seed ${seed}`);
+    }
+  }
+});
+
+test("rounded surplus allocation cannot overdraw cash", () => {
+  let s = { ...quiet(make()), cash: 0, emergency: 0, invest: 0, debts: [], plan: { emergency: 33, invest: 33, debt: 34 } };
+  s = endQuarter(s);
+  assert.ok(s.cash >= 0);
+});
+
+test("saved snapshots are validated", () => {
+  const s = make();
+  assert.equal(isSaved(JSON.parse(JSON.stringify(s)), "life", validate), true);
+  for (const bad of [{ v: 1, kind: "life" }, { ...s, debts: null }, { ...s, cash: "x" }, { ...s, quarters: 5 }, { ...s, pending: "nope" }, { ...s, plan: { emergency: 90, invest: 90, debt: 0 } }, { ...s, over: { completed: true } }]) {
+    assert.equal(isSaved(bad, "life", validate), false);
+  }
 });

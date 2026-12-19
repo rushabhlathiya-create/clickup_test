@@ -1,14 +1,13 @@
 import { memo, useCallback, useMemo, useReducer } from "react";
 import {
-  apply, createCompany, DEPARTMENTS, forecast, goalOf, headcount, HIRE_FEE, INDUSTRIES, MAX_MARKETING, money, PROJECTS, scoreOf, valuationOf,
+  apply, createCompany, DEPARTMENTS, forecast, goalOf, headcount, HIRE_FEE, INDUSTRIES, MAX_MARKETING, money, PROJECTS, restoreCompany, scoreOf, valuationOf,
 } from "./businessLogic.js";
 import { KeyGuard, Meter, Stepper, useUiGame } from "./uiKit.jsx";
 
 // Business Management Simulator (UI game). Rules live in businessLogic.js; this component only renders and dispatches.
 const init = ({ settings, saved }) =>
-  saved?.industry
-    ? saved
-    : createCompany({ industry: settings.industry, difficulty: settings.difficulty, quarters: Number(settings.quarters) || 12, seed: Math.floor(Math.random() * 2 ** 32) });
+  restoreCompany(saved)
+    ?? createCompany({ industry: settings.industry, difficulty: settings.difficulty, quarters: Number(settings.quarters) || 12, seed: Math.floor(Math.random() * 2 ** 32) });
 
 const Strip = memo(function Strip({ s }) {
   const valuation = valuationOf(s);

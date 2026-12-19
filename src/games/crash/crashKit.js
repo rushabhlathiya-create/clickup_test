@@ -1,4 +1,4 @@
-import { clamp, polygonsOverlap, rectCorners, roundRect, text } from "../../platform/draw.js";
+import { clamp, polygonsOverlap, rectCorners, roundRect, text, wrapAngle } from "../../platform/draw.js";
 
 // Shared top-down vehicle physics for the Car Crash & Destruction games:
 // oriented-box bodies, SAT collision response with impulses, per-zone damage and drawing helpers.
@@ -350,4 +350,49 @@ export function driveInput(down = {}) {
     handbrake: !!down.action,
     boost: !!down.boost,
   };
+}
+
+// ----- saved-state helpers ---------------------------------------------------------------------
+// `saved` comes from the server and may be any JSON, so restore code copies only validated values onto fresh defaults.
+
+export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+export const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+export const r2 = (n) => Math.round(n * 100) / 100;
+export const pickKey = (table, key, fallback) => (typeof key === "string" && Object.hasOwn(table, key) ? key : fallback);
+
+// Copies finite numbers from src onto target for every key in spec ([min, max, integer?]); other keys keep their default.
+export function overlay(target, src, spec) {
+  if (!isObj(src)) return target;
+  for (const [k, [lo, hi, int]] of Object.entries(spec)) {
+    if (isNum(src[k])) target[k] = clamp(int ? Math.round(src[k]) : src[k], lo, hi);
+  }
+  return target;
+}
+
+// A saved result must be null or { completed: boolean, summary: string }.
+export function restoreResult(v) {
+  return isObj(v) && typeof v.completed === "boolean" && typeof v.summary === "string" ? { completed: v.completed, summary: v.summary.slice(0, 200) } : null;
+}
+
+// Compact body state for snapshots: rounded motion, zone damage and a few dents (cars only). Static data is rebuilt on restore.
+const MAX_SAVED_DENTS = 6;
+export function packBody(b) {
+  const out = { x: r2(b.x), y: r2(b.y), h: r2(b.h), vx: r2(b.vx), vy: r2(b.vy), w: r2(b.w), z: ZONES.map((k) => r2(b.zones[k])) };
+  if (b.kind === "car" && b.dents.length) out.d = b.dents.slice(-MAX_SAVED_DENTS).map((d) => [r2(d.lx), r2(d.ly), r2(d.r)]);
+  return out;
+}
+
+// Applies a packed body onto a freshly built body, ignoring anything malformed.
+export function unpackBody(body, p, { x = [-200, 1000], y = [-200, 700] } = {}) {
+  if (!isObj(p)) return body;
+  overlay(body, p, { x: [...x], y: [...y], vx: [-2000, 2000], vy: [-2000, 2000], w: [-60, 60] });
+  if (isNum(p.h)) body.h = wrapAngle(p.h);
+  if (Array.isArray(p.z) && p.z.length === ZONES.length && p.z.every(isNum)) ZONES.forEach((k, i) => { body.zones[k] = clamp(p.z[i], 0, 100); });
+  body.dents = [];
+  if (Array.isArray(p.d)) {
+    for (const d of p.d.slice(0, 18)) {
+      if (Array.isArray(d) && d.length === 3 && d.every(isNum)) body.dents.push({ lx: clamp(d[0], -body.len / 2, body.len / 2), ly: clamp(d[1], -body.wid / 2, body.wid / 2), r: clamp(d[2], 2, 8) });
+    }
+  }
+  return body;
 }

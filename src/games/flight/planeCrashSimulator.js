@@ -2,7 +2,7 @@ import { clamp, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   H, W, bannerText, cameraFor, createFlight, createFx, createTerrain, cycleFlaps, drawAircraft, drawInstruments, drawWorld, explode, flightHud,
-  getAircraft, readControls, smokePuff, speedOf, stepFlight, toggleGear, zoomFor, agl,
+  aircraftId, finite, getAircraft, isObj, list, oneOf, readControls, sanitizeFlight, sanitizeTerrainDef, smokePuff, speedOf, stepFlight, str, toggleGear, zoomFor, agl,
 } from "./flightKit.js";
 
 // Plane Crash Simulator: systems fail mid-flight (engine fire, engine out, wing damage, control loss, jammed gear, fuel leak).
@@ -57,7 +57,7 @@ export function initState(settings, random) {
   const plan = planRun(settings, random);
   const f = createFlight(ac, { x: 0, y: plan.startAlt, speed: ac.cruise * 0.95, throttle: 0.65, gearDown: false });
   return {
-    f, terrainDef: plan.terrainDef, failures: plan.failures, targets: plan.targets, time: 0, points: 0, landingPts: 0, hits: 0,
+    aircraft: ac.id, f, terrainDef: plan.terrainDef, failures: plan.failures, targets: plan.targets, time: 0, points: 0, landingPts: 0, hits: 0,
     extinguishers: 1, extinguishing: 0, wobble: false, biasBase: 0, alert: "", alertT: 0, endT: null, outcome: null, survivors: null, surface: null, puffT: 0, destroy: settings.objective === "destroy",
   };
 }
@@ -91,9 +91,30 @@ export function targetBox(t) {
   return { x0: t.x - k.w / 2, x1: t.x + k.w / 2, y0: t.y, y1: t.y + k.h };
 }
 
+const SURFACES = ["runway", "ground", "water", "deck", "building"];
+
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh run. The saved aircraft wins over the live setting.
+export function restoreState(saved, settings, random) {
+  if (!isObj(saved)) return initState(settings, random);
+  const ac = getAircraft(aircraftId(saved.aircraft, settings.aircraft));
+  const f = sanitizeFlight(saved.f, ac);
+  const terrainDef = sanitizeTerrainDef(saved.terrainDef, Object.keys(ENVIRONMENTS));
+  if (!f || !terrainDef) return initState(settings, random);
+  const failures = list(saved.failures, 8, (x) => (isObj(x) && FAILURE_TYPES.includes(x.type) ? { at: finite(x.at, 0, 0, 1e4), type: x.type, done: x.done === true } : null));
+  const targets = list(saved.targets, 60, (t) => (isObj(t) && Object.hasOwn(TARGET_KINDS, t.kind) && Number.isFinite(t.x) && Number.isFinite(t.y) ? { x: clamp(t.x, -1e7, 1e7), kind: t.kind, y: clamp(t.y, -1e4, 1e5), hit: t.hit === true } : null));
+  const destroy = saved.destroy === true;
+  return {
+    aircraft: ac.id, f, terrainDef, failures, targets, time: finite(saved.time, 0, 0, 1e7), points: finite(saved.points, 0, 0, 12000), landingPts: finite(saved.landingPts, 0, 0, 12000),
+    hits: Math.min(targets.filter((t) => t.hit).length, Math.round(finite(saved.hits, 0, 0, 60))), extinguishers: Math.round(finite(saved.extinguishers, 1, 0, 1)), extinguishing: finite(saved.extinguishing, 0, 0, 3),
+    wobble: saved.wobble === true, biasBase: finite(saved.biasBase, 0, -1, 1), alert: str(saved.alert, ""), alertT: finite(saved.alertT, 0, 0, 60),
+    endT: saved.endT === null ? null : finite(saved.endT, null, 0, 60), outcome: oneOf(saved.outcome, ["crash", "landed", "timeout"], null),
+    survivors: saved.survivors === null ? null : Math.round(finite(saved.survivors, null, 0, ac.pax)), surface: oneOf(saved.surface, SURFACES, null), puffT: finite(saved.puffT, 0, -10, 10), destroy,
+  };
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const ac = getAircraft(settings.aircraft);
-  const s = saved ?? initState(settings, random);
+  const s = saved ? restoreState(saved, settings, random) : initState(settings, random);
+  const ac = getAircraft(s.aircraft);
   const terrain = createTerrain(s.terrainDef);
   const fx = createFx();
   const env = { terrain, wind: 0, turbulence: 0.15, seed: s.terrainDef.seed };

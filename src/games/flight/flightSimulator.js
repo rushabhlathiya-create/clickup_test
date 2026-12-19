@@ -2,7 +2,7 @@ import { clamp, text } from "../../platform/draw.js";
 import { beep } from "../../platform/sound.js";
 import {
   H, W, agl, bannerText, cameraFor, createFlight, createFx, createTerrain, cycleFlaps, drawAircraft, drawInstruments, drawWorld, explode, flightHud,
-  getAircraft, getWeather, knots, readControls, stepFlight, toScreen, toggleGear, zoomFor,
+  aircraftId, finite, getAircraft, getWeather, isObj, knots, list, oneOf, readControls, sanitizeFlight, sanitizeTerrainDef, stepFlight, str, toScreen, toggleGear, zoomFor, WEATHER,
 } from "./flightKit.js";
 
 // Flight Simulator: take off, fly gates (altitude + speed windows), manage fuel, then land on the destination runway.
@@ -25,7 +25,7 @@ export function initState(settings, random) {
   const { wps, destX } = planRoute(ac, ROUTES[settings.route] ?? ROUTES.medium, random);
   const terrainDef = { kind: "hills", seed: Math.floor(random() * 100000) + 1, runways: [{ x0: 0, x1: ac.runway }, { x0: destX, x1: destX + ac.runway }] };
   const f = createFlight(ac, { x: 40, y: ac.gear, onGround: true, gearDown: true, fuelFrac: settings.fuel === "limited" ? 0.55 : 1 });
-  return { f, terrainDef, wps, destX, time: 0, points: 0, bonus: 0, tookOff: false, prevX: f.x, endT: null, outcome: null, landing: null, alert: "", alertT: 0 };
+  return { aircraft: ac.id, weather: Object.hasOwn(WEATHER, settings.weather) ? settings.weather : "clear", f, terrainDef, wps, destX, time: 0, points: 0, bonus: 0, tookOff: false, prevX: f.x, endT: null, outcome: null, landing: null, alert: "", alertT: 0 };
 }
 
 // Score a ring pass: gate 60, altitude accuracy up to 60, speed window 30.
@@ -37,10 +37,28 @@ export function ringScore(wp, y, speed) {
 export const landingScore = (ac, vn, hp) => Math.round(300 * clamp(hp / ac.hp, 0, 1) + 150 * clamp(1 - vn / ac.maxSink, 0, 1));
 export const nextWaypoint = (s) => s.wps.find((w) => w.status === 0) ?? null;
 
+// Validate a saved state (untrusted JSON); anything malformed falls back to a fresh run. Saved aircraft/weather win over live settings.
+export function restoreState(saved, settings, random) {
+  if (!isObj(saved)) return initState(settings, random);
+  const ac = getAircraft(aircraftId(saved.aircraft, settings.aircraft));
+  const f = sanitizeFlight(saved.f, ac);
+  const terrainDef = sanitizeTerrainDef(saved.terrainDef, ["hills"], { minRunways: 2 });
+  const wps = list(saved.wps, 12, (w) => (isObj(w) && Number.isFinite(w.x) && Number.isFinite(w.y)
+    ? { x: clamp(w.x, -1e7, 1e7), y: clamp(w.y, -1e4, 1e5), r: finite(w.r, RING_R, 10, 500), lo: finite(w.lo, 0, 0, 1000), hi: finite(w.hi, 1000, 0, 1000), status: oneOf(w.status, [0, 1, 2], 0) } : null));
+  if (!f || !terrainDef || !wps.length || !Number.isFinite(saved.destX)) return initState(settings, random);
+  const L = isObj(saved.landing) ? saved.landing : null;
+  return {
+    aircraft: ac.id, weather: Object.hasOwn(WEATHER, saved.weather) ? saved.weather : Object.hasOwn(WEATHER, settings.weather) ? settings.weather : "clear",
+    f, terrainDef, wps, destX: clamp(saved.destX, -1e7, 1e7), time: finite(saved.time, 0, 0, 1e7), points: finite(saved.points, 0, 0, 4000), bonus: finite(saved.bonus, 0, 0, 4000),
+    tookOff: saved.tookOff === true, prevX: finite(saved.prevX, f.x, -1e7, 1e7), endT: saved.endT === null ? null : finite(saved.endT, null, 0, 60), outcome: oneOf(saved.outcome, ["crash", "landed", "timeout"], null),
+    landing: L && Number.isFinite(L.vn) ? { vn: finite(L.vn, 0, -100, 100) } : null, onDest: saved.onDest === true, alert: str(saved.alert, ""), alertT: finite(saved.alertT, 0, 0, 60),
+  };
+}
+
 export function create({ settings = {}, saved, random = Math.random } = {}) {
-  const ac = getAircraft(settings.aircraft);
-  const weather = getWeather(settings.weather);
-  const s = saved ?? initState(settings, random);
+  const s = saved ? restoreState(saved, settings, random) : initState(settings, random);
+  const ac = getAircraft(s.aircraft);
+  const weather = getWeather(s.weather);
   const terrain = createTerrain(s.terrainDef);
   const fx = createFx();
   const env = { terrain, wind: weather.wind, turbulence: weather.turbulence, seed: s.terrainDef.seed };

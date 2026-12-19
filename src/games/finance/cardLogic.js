@@ -1,5 +1,5 @@
 // Card Management Simulator: collect cards, build a deck, fight an AI dealer, upgrade/sell between matches.
-import { clone, fail, note, rngFor, weightedPick } from "./common.js";
+import { allNum, baseValid, clone, fail, isInt, isList, isNum, isObj, isStr, note, rngFor, weightedPick } from "./common.js";
 
 export const RARITIES = ["common", "rare", "epic", "legendary"];
 export const PRICE = { common: 15, rare: 45, epic: 120, legendary: 300 };
@@ -98,6 +98,7 @@ export function buyPack(state, kind) {
 const find = (s, uid) => s.collection.find((c) => c.uid === uid);
 
 export function sellCard(state, uid) {
+  if (state.over) return fail(state, "The season is over.");
   if (state.phase !== "shop") return fail(state, "Not during a match.");
   const card = find(state, uid);
   if (!card) return fail(state, "You do not own that card.");
@@ -113,6 +114,7 @@ export function sellCard(state, uid) {
 }
 
 export function upgradeCard(state, uid) {
+  if (state.over) return fail(state, "The season is over.");
   if (state.phase !== "shop") return fail(state, "Not during a match.");
   const card = find(state, uid);
   if (!card) return fail(state, "You do not own that card.");
@@ -126,6 +128,7 @@ export function upgradeCard(state, uid) {
 }
 
 export function toggleDeck(state, uid) {
+  if (state.over) return fail(state, "The season is over.");
   if (state.phase !== "shop") return fail(state, "Not during a match.");
   if (!find(state, uid)) return fail(state, "You do not own that card.");
   const s = clone(state);
@@ -256,3 +259,32 @@ export function nextMatch(state) {
   return { ...s, notice: null };
 }
 
+
+const COINS = [100, 200, 300];
+const MATCHES = [8, 10, 12];
+const cardOk = (c, uid) => isObj(c) && Object.hasOwn(CARDS, c.id) && isInt(c.level, 1, MAX_LEVEL) && (!uid || isInt(c.uid, 1));
+
+// Saved snapshots may be any JSON from the server: accept only a well-formed, still-running card run.
+export function validate(s) {
+  if (!baseValid(s, "card") || !(s.difficulty in DIFF_TIER)) return false;
+  if (!COINS.includes(s.startCoins) || !MATCHES.includes(s.matches) || !isNum(s.coins) || s.coins < 0) return false;
+  if (!isInt(s.rolls) || !isInt(s.nextUid, 1) || !["wins", "losses", "draws"].every((k) => isInt(s[k]))) return false;
+  if (!isInt(s.played, 0, s.matches) || s.played !== s.wins + s.losses + s.draws) return false;
+  if (!isList(s.collection, 1000) || !s.collection.every((c) => cardOk(c, true))) return false;
+  const uids = new Set(s.collection.map((c) => c.uid));
+  if (uids.size !== s.collection.length || s.collection.length < DECK_MIN || s.collection.some((c) => c.uid >= s.nextUid)) return false;
+  if (!isList(s.deck, DECK_MAX) || s.deck.length < DECK_MIN || new Set(s.deck).size !== s.deck.length || !s.deck.every((u) => uids.has(u))) return false;
+  if (s.phase === "battle") {
+    const b = s.battle;
+    if (!allNum(b, ["php", "ehp", "maxEhp", "pshield", "eshield", "mana"]) || !isInt(b.tier) || !isInt(b.round, 1, MAX_ROUNDS)) return false;
+    if (!isList(b.dealerDeck, 8) || b.dealerDeck.length === 0 || !b.dealerDeck.every((c) => cardOk(c, false))) return false;
+    if (!isList(b.hand, HAND_SIZE) || !b.hand.every((u) => uids.has(u)) || !isList(b.log, 200) || !b.log.every(isStr)) return false;
+    return s.lastResult === null;
+  }
+  if (s.battle !== null) return false;
+  if (s.phase === "result") {
+    const r = s.lastResult;
+    return allNum(r, ["reward", "php", "ehp"]) && ["win", "draw", "loss"].includes(r.outcome) && isList(r.log, 50) && r.log.every(isStr);
+  }
+  return s.phase === "shop" && s.lastResult === null;
+}

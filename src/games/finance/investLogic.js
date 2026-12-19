@@ -1,5 +1,5 @@
 // Investment Management Game: allocate across five asset classes and rebalance yearly through economic regimes.
-import { clamp, clone, fail, gauss, note, rngFor, weightedPick } from "./common.js";
+import { allNum, baseValid, clamp, clone, fail, gauss, isInt, isList, isNum, isObj, note, rngFor, weightedPick } from "./common.js";
 
 export const ASSETS = [
   { key: "stocks", label: "Stocks", rho: 0.9 },
@@ -118,6 +118,22 @@ export function advanceYear(state) {
     return { ...s, notice: null };
   }
   s.regime = pickRegime(s.regime, s.seed, year + 1);
-  s.forecast = makeForecast(s, s.regime);
+  s.forecast = makeForecast({ ...s, year: year + 1 }, s.regime);
   return note(s, `Year ${year}: ${REGIMES[s.history[year - 1].regime].label}, portfolio ${(s.history[year - 1].ret * 100).toFixed(1)}%.`);
+}
+
+const YEARS = [10, 20, 30];
+const WEALTH = [50000, 100000, 250000];
+const weightsOk = (w) => isObj(w) && ASSETS.every((a) => isInt(w[a.key], 0, 100)) && weightSum(w) === 100;
+
+// Saved snapshots may be any JSON from the server: accept only a well-formed, still-running invest run.
+export function validate(s) {
+  if (!baseValid(s, "invest") || !(s.difficulty in DIFFICULTY)) return false;
+  if (!YEARS.includes(s.years) || !isInt(s.year, 0, s.years - 1) || !WEALTH.includes(s.startWealth)) return false;
+  if (!isNum(s.contribution) || !isNum(s.wealth) || s.wealth <= 0 || !isNum(s.bench) || s.bench <= 0 || !isNum(s.contributed) || s.contributed <= 0) return false;
+  if (!weightsOk(s.weights) || !Object.hasOwn(REGIMES, s.regime) || !Object.hasOwn(REGIMES, s.forecast)) return false;
+  if (s.current !== null && !(isObj(s.current) && ASSETS.every((a) => isNum(s.current[a.key])))) return false;
+  if ((s.year === 0) !== (s.current === null)) return false;
+  if (!isList(s.history, 100) || s.history.length !== s.year) return false;
+  return s.history.every((h) => allNum(h, ["year", "ret", "benchRet", "rf", "cost", "wealth", "bench"]) && Object.hasOwn(REGIMES, h.regime) && weightsOk(h.weights) && isObj(h.returns));
 }

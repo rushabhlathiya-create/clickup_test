@@ -191,3 +191,25 @@ test("module shape", () => {
   assert.equal(typeof cityBuilder.create, "function");
   assert.equal(cityBuilder.width, 800);
 });
+
+test("restore rejects garbage and partial saves; the game falls back to a fresh city", () => {
+  const good = JSON.parse(JSON.stringify(serialize(flat())));
+  assert.ok(restore(good));
+  for (const g of [null, 3, "x", [], {}, { tiles: "..." }]) assert.equal(restore(g), null);
+  for (const bad of [{ cols: 7 }, { tiles: "z".repeat(good.cols * good.rows) }, { tiles: "." }, { pop: NaN }, { budget: "9" }, { tax: 99 }, { month: -1 }, { years: 0 }, { event: { kind: "x", monthsLeft: 2 } }]) {
+    assert.equal(restore({ ...good, ...bad }), null, JSON.stringify(bad));
+  }
+  for (const g of [null, { city: {} }, { city: { ...good, pop: Infinity }, tool: "zzz", acc: "no" }]) {
+    const game = createGame({ saved: g, settings: { size: "small" }, random: createRandom(1) });
+    assert.ok(game.city.tiles.length > 0);
+    assert.equal(game.ui.tool, "road");
+    assert.equal(game.ui.acc, 0);
+  }
+});
+
+test("a touch tap builds even when pointer.inside is false", () => {
+  const g = createGame({ settings: { size: "small" }, random: createRandom(1) });
+  const before = g.city.budget;
+  g.update(1 / 60, { pointer: { x: 5, y: 5, down: true, clicked: true, inside: false }, pressed: {}, down: {} });
+  assert.ok(g.city.budget < before);
+});

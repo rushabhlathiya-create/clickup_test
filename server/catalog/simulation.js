@@ -92,7 +92,7 @@ export default [
     config: {
       kind: "canvas",
       maxScore: 6000,
-      maxScorePerSecond: 25,
+      maxScorePerSecond: 80,
       goalScore: 1500,
       canComplete: true,
       settings: [

@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS game_progress (
   user_id    INT UNSIGNED NOT NULL,
   game_id    VARCHAR(32) NOT NULL,
   state      JSON NOT NULL,
+  played_seconds INT UNSIGNED NOT NULL DEFAULT 0,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, game_id),
   CONSTRAINT fk_progress_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS game_sessions (
   user_id    INT UNSIGNED NOT NULL,
   game_id    VARCHAR(32) NOT NULL,
   started_at DATETIME(3) NOT NULL,
+  carried_seconds INT UNSIGNED NOT NULL DEFAULT 0, -- play time already spent in the run this session continues
   ended_at   DATETIME(3) NULL,
   status     ENUM('active','finished') NOT NULL DEFAULT 'active',
   PRIMARY KEY (id),

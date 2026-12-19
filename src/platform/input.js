@@ -45,11 +45,11 @@ export function createInput() {
       const name = KEYMAP[e.key];
       if (!name) return false;
       if (e.repeat) return true;
-      press(`key:${e.key}`, name);
+      press(`key:${e.code || e.key}`, name); // by physical key so Shift + letter releases correctly
       return true;
     },
     keyUp(e) {
-      if (KEYMAP[e.key]) release(`key:${e.key}`);
+      release(`key:${e.code || e.key}`);
     },
     touchDown: (name) => press(`touch:${name}`, name),
     touchUp: (name) => release(`touch:${name}`),
