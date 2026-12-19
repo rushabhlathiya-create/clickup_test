@@ -25,6 +25,9 @@ async function signup(email, name) {
 }
 
 before(async () => {
+  if (!/_test$/.test(process.env.DB_NAME || "")) {
+    throw new Error("Refusing to run: set DB_NAME to a throwaway database ending in _test.");
+  }
   try {
     await getPool().query("SELECT 1 FROM users LIMIT 1");
   } catch {
@@ -68,6 +71,7 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("GET", "/api/games/nope/data", { token: ta })).status, 404);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: -1 } })).status, 400);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: "9" } })).status, 400);
+    assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 9999, distance: 10 } })).status, 400);
     const r1 = await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 100, level: 2, distance: 500 } });
     assert.equal(r1.status, 201);
     assert.equal(r1.json.isNewBest, true);
@@ -92,7 +96,7 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
 
   test("leaderboard ranks users", async (t) => {
     if (!dbUp) return t.skip();
-    await call("POST", "/api/games/racing/scores", { token: tb, body: { score: 999999, level: 5, distance: 1 } });
+    await call("POST", "/api/games/racing/scores", { token: tb, body: { score: 999999, level: 5, distance: 5_000_000 } });
     const lb = (await call("GET", "/api/games/racing/leaderboard?limit=100", { token: ta })).json;
     const names = lb.entries.map((e) => e.name);
     assert.ok(names.indexOf("Bob") < names.indexOf("Alice2"));
@@ -114,7 +118,7 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.deepEqual((await call("GET", "/api/games/racing/data", { token: ta })).json.progress, state);
     assert.equal((await call("GET", "/api/games/racing/progress", { token: tb })).json.state, null);
     // Finishing a run clears saved progress.
-    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 5, level: 1, distance: 1 } });
+    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 5, level: 1, distance: 25 } });
     assert.equal((await call("GET", "/api/games/racing/progress", { token: ta })).json.state, null);
     await call("PUT", "/api/games/racing/progress", { token: ta, body: { state } });
     assert.equal((await call("DELETE", "/api/games/racing/progress", { token: ta })).status, 204);

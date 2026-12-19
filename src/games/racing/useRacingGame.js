@@ -20,6 +20,7 @@ export default function useRacingGame() {
   const [result, setResult] = useState(null);
 
   const rendererRef = useRef(null);
+  const syncRef = useRef(Promise.resolve()); // serializes server writes so they land in order
   const stateRef = useRef(createState());
   const statusRef = useRef(status);
   const inputRef = useRef({ left: false, right: false, up: false, down: false });
@@ -36,10 +37,19 @@ export default function useRacingGame() {
     };
   }, []);
 
+  // Run server writes one after another: a stale progress PUT can't land after a score/clear.
+  const enqueue = useCallback((fn) => {
+    const p = syncRef.current.then(fn);
+    syncRef.current = p.catch(quiet);
+    return p;
+  }, []);
+
   const saveProgress = useCallback((keepalive = false) => {
     const s = stateRef.current;
-    if (!s.over && s.distance > 0) pushProgress(GAME, snapshot(s), { keepalive }).catch(quiet);
-  }, []);
+    if (s.over || s.distance <= 0) return;
+    const snap = snapshot(s);
+    enqueue(() => pushProgress(GAME, snap, { keepalive })).catch(quiet);
+  }, [enqueue]);
 
   const setKey = useCallback((name, down) => {
     const inp = inputRef.current;
@@ -59,10 +69,10 @@ export default function useRacingGame() {
   const start = useCallback(() => {
     sound.unlock();
     sound.play("start");
-    clearProgress(GAME).catch(quiet);
+    enqueue(() => clearProgress(GAME)).catch(quiet);
     setData((d) => ({ ...d, progress: null }));
     begin(createState(), "running");
-  }, [begin]);
+  }, [begin, enqueue]);
 
   const continueSaved = useCallback(() => {
     sound.unlock();
@@ -117,14 +127,14 @@ export default function useRacingGame() {
     setHud(hudOf(s));
     setResult({ ...run, best: Math.max(data.highScore, run.score), isNewBest, saveFailed: false });
     setStatus("over");
-    submitScore(GAME, run)
+    enqueue(() => submitScore(GAME, run))
       .then((r) => {
         setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
         setResult((cur) => cur && { ...cur, best: r.highScore, isNewBest: r.isNewBest });
         setScoresVersion((v) => v + 1);
       })
       .catch(() => setResult((cur) => cur && { ...cur, saveFailed: true }));
-  }, [data.highScore]);
+  }, [data.highScore, enqueue]);
 
   // Game loop: only active while running.
   useEffect(() => {

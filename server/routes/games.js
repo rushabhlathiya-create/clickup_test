@@ -56,6 +56,8 @@ game.post(
     const score = uint(b.score, "score", MAX_SCORE);
     const level = uint(b.level ?? 1, "level", MAX_LEVEL);
     const distance = uint(Math.round(b.distance ?? 0), "distance", MAX_DISTANCE);
+    // The engine scores floor(distance / 5); reject scores the distance can't explain.
+    if (score > Math.floor(distance / 5) + 1) throw new HttpError(400, "score is inconsistent with distance.");
 
     const out = await withTransaction(async (c) => {
       // Lock the stats row (creating it if needed) so concurrent submissions stay consistent.

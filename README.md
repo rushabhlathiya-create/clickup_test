@@ -1,10 +1,10 @@
 # clickup_test
 ## Setup
 
-Requires Node 22+ and MySQL 8.
+Requires Node 22.9+ and MySQL 8.
 
 1. `npm install`
-2. Copy `.env.example` to `.env` and set `DB_USER` / `DB_PASSWORD` (and `DB_NAME`, default `racing_games`).
+2. Copy `.env.example` to `.env` and set `DB_USER` / `DB_PASSWORD` (both required; an empty password must be set explicitly as `DB_PASSWORD=`) and optionally `DB_NAME` (default `racing_games`).
 3. `npm run db:setup` creates the database and tables (idempotent; see `server/schema.sql`).
 4. `npm run server` starts the API on port 3001; `npm run dev` starts Vite, which proxies `/api` to it.
 
@@ -27,4 +27,4 @@ steer with the arrow keys (Left/Right), Up/Down change speed, P or Esc pauses; o
 
 Game data (scores, stats, saved in-progress race, sound preference) is stored per user in MySQL via the API.
 `npm test` runs the engine tests and the API integration tests (the latter need a reachable MySQL with the schema
-applied; point `DB_NAME` at a throwaway database).
+applied; `DB_NAME` must end in `_test`, e.g. `DB_NAME=racing_test npm run db:setup && DB_NAME=racing_test npm test`).
