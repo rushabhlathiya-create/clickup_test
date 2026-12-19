@@ -6,11 +6,11 @@ const AUTOSAVE_MS = 15_000;
 const START_RETRY_MS = [0, 800, 2500, 6000, 12000];
 
 // Session start is best effort and retried on network/server errors; null means scores cannot be saved.
-async function startWithRetry(gameId, resume) {
+async function startWithRetry(gameId, resume, startedAgoSeconds) {
   for (const wait of START_RETRY_MS) {
     if (wait) await new Promise((r) => setTimeout(r, wait));
     try {
-      return await startSession(gameId, resume);
+      return await startSession(gameId, resume, startedAgoSeconds);
     } catch (e) {
       if (e.status && e.status < 500) return null;
     }
@@ -35,6 +35,7 @@ export default function useGameSession(gameId, config) {
   const snapshotRef = useRef(null); // set by the running game: () => plain JSON | null
   const statusRef = useRef("loading");
   const pendingFinish = useRef(null);
+  const runStartRef = useRef({ at: 0, resume: false }); // wall-clock start of the run, for a late session
   const setStatusBoth = (s) => {
     statusRef.current = s;
     setStatus(s);
@@ -82,6 +83,7 @@ export default function useGameSession(gameId, config) {
       resumedAtRef.current = performance.now();
       snapshotRef.current = null;
       pendingFinish.current = null;
+      runStartRef.current = { at: Date.now(), resume: !!saved };
       setResult(null);
       setSaveState("idle");
       setRun((r) => ({ key: r.key + 1, saved }));
@@ -121,8 +123,10 @@ export default function useGameSession(gameId, config) {
       setSaveState("saving");
       let session = await sessionRef.current;
       if (!session) {
-        // The session could not be created at the start (offline/server error): try again now.
-        session = await startWithRetry(gameId, false);
+        // The session could not be created at the start (offline/server error): create it now, telling the
+        // server how long ago the run actually began (measured here, bounded server-side).
+        const { at, resume } = runStartRef.current;
+        session = await startWithRetry(gameId, resume, Math.max(0, Math.round((Date.now() - at) / 1000)));
         sessionRef.current = Promise.resolve(session);
       }
       if (!session) return setSaveState("error");

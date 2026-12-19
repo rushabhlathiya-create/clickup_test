@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS game_sessions (
   user_id    INT UNSIGNED NOT NULL,
   game_id    VARCHAR(32) NOT NULL,
   started_at DATETIME(3) NOT NULL,
+  requested_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), -- when the start request arrived (started_at may be backdated)
   carried_seconds INT UNSIGNED NOT NULL DEFAULT 0, -- play time already spent in the run this session continues
   ended_at   DATETIME(3) NULL,
   status     ENUM('active','finished') NOT NULL DEFAULT 'active',

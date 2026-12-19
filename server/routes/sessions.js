@@ -13,6 +13,7 @@ const SCORE_SLACK = 50;
 const MAX_SESSION_SEC = 6 * 60 * 60;
 const MAX_OPEN_SESSIONS = 100;
 const MAX_STARTS_PER_MINUTE = 30;
+const MAX_BACKDATE_SEC = 1800; // a session created late (its start request failed) may claim up to this much earlier start
 const MIN_SESSION_SEC = 2; // a finish sooner than this cannot be a real run (stops start/finish loops)
 
 router.post(
@@ -22,13 +23,15 @@ router.post(
     if (req.game.config.scoring === "distance") throw new HttpError(400, "This game saves scores directly.");
     const b = isObj(req.body) ? req.body : {};
     const pool = getPool();
-    const [[{ recent }]] = await pool.execute("SELECT COUNT(*) AS recent FROM game_sessions WHERE user_id = ? AND started_at > UTC_TIMESTAMP() - INTERVAL 1 MINUTE", [req.user.id]);
+    const [[{ recent }]] = await pool.execute("SELECT COUNT(*) AS recent FROM game_sessions WHERE user_id = ? AND requested_at > NOW(3) - INTERVAL 1 MINUTE", [req.user.id]);
     if (recent >= MAX_STARTS_PER_MINUTE) throw new HttpError(429, "Too many game starts. Please wait a moment.");
     // A new start supersedes this user's unfinished sessions of the same game (restart, exit, closed tab),
     // and old unfinished/finished rows elsewhere are pruned.
     await pool.execute("DELETE FROM game_sessions WHERE user_id = ? AND game_id = ? AND status = 'active'", [req.user.id, req.game.id]);
     await pool.execute("DELETE FROM game_sessions WHERE user_id = ? AND ((status = 'active' AND started_at < UTC_TIMESTAMP() - INTERVAL 1 DAY) OR (status = 'finished' AND started_at < UTC_TIMESTAMP() - INTERVAL 90 DAY))", [req.user.id]);
     // Continuing a saved run: credit the play time already spent in it so the score cap covers the whole run.
+    // Set by a client whose start request failed: the run began this many seconds ago.
+    const backdate = b.startedAgoSeconds === undefined ? 0 : uint(Math.round(b.startedAgoSeconds), "startedAgoSeconds", MAX_BACKDATE_SEC);
     let carried = 0;
     if (b.resume === true) {
       const [prog] = await pool.execute("SELECT played_seconds FROM game_progress WHERE user_id = ? AND game_id = ?", [req.user.id, req.game.id]);
@@ -36,7 +39,7 @@ router.post(
     }
     const [[{ open }]] = await getPool().execute("SELECT COUNT(*) AS open FROM game_sessions WHERE user_id = ? AND status = 'active'", [req.user.id]);
     if (open >= MAX_OPEN_SESSIONS) throw new HttpError(429, "Too many unfinished sessions. Finish or wait for old ones to expire.");
-    const [ins] = await getPool().execute("INSERT INTO game_sessions (user_id, game_id, started_at, carried_seconds) VALUES (?, ?, UTC_TIMESTAMP(3), ?)", [req.user.id, req.game.id, carried]);
+    const [ins] = await getPool().execute("INSERT INTO game_sessions (user_id, game_id, started_at, carried_seconds) VALUES (?, ?, DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? SECOND), ?)", [req.user.id, req.game.id, backdate, carried]);
     // Starting a game counts as "recently played" even if it is never finished.
     await getPool().execute(
       `INSERT INTO user_game_stats (user_id, game_id, last_played_at) VALUES (?, ?, UTC_TIMESTAMP())

@@ -177,6 +177,15 @@ describe("platform API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.ok(stats.totals.distinctGames >= 2);
   });
 
+  test("a session created late can be backdated to the measured run start (bounded)", async () => {
+    const bad = await call("POST", `/api/games/${GAME}/sessions`, { token, body: { startedAgoSeconds: 99999 } });
+    assert.equal(bad.status, 400);
+    const sid = (await call("POST", `/api/games/${GAME}/sessions`, { token, body: { startedAgoSeconds: 30 } })).json.sessionId;
+    // 30 s on the clock allows 400 * 30 points; without backdating this would be rejected.
+    const fin = await call("POST", `/api/games/${GAME}/sessions/${sid}/finish`, { token, body: { score: 5000, activeSeconds: 25 } });
+    assert.equal(fin.status, 201);
+  });
+
   test("account preferences", async () => {
     assert.deepEqual((await call("GET", "/api/users/me/preferences", { token })).json, { sound: true, reducedMotion: false, touchControls: "auto" });
     assert.equal((await call("PATCH", "/api/users/me/preferences", { token, body: { touchControls: "weird" } })).status, 400);

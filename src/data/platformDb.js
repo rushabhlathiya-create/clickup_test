@@ -8,7 +8,9 @@ export const listCategories = () => api("/games/categories");
 export const getGame = (id) => api(g(id));
 
 // resume: true credits the play time already spent in the saved run being continued.
-export const startSession = (id, resume = false) => api(`${g(id)}/sessions`, { method: "POST", body: { resume } });
+// startedAgoSeconds: only for a session created late because the start request failed (measured on the client).
+export const startSession = (id, resume = false, startedAgoSeconds) =>
+  api(`${g(id)}/sessions`, { method: "POST", body: { resume, startedAgoSeconds } });
 export const finishSession = (id, sessionId, result) =>
   api(`${g(id)}/sessions/${sessionId}/finish`, { method: "POST", body: result });
 
