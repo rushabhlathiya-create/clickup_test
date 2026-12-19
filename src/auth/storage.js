@@ -7,6 +7,7 @@ const REMEMBER_KEY = "auth_remembered_email";
 const LOCK_KEY = "auth_lockout"; // { failures, until }
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS = 30 * 1000;
+const FAILURE_WINDOW_MS = 10 * 60 * 1000; // failures older than this are forgotten
 const SALT_RE = /^[0-9a-f]{32}$/;
 const DUMMY_SALT = "0".repeat(32);
 
@@ -80,10 +81,15 @@ export function getLockRemaining() {
 
 function recordFailure() {
   const lock = read(LOCK_KEY, null);
-  const prev = isPlainObject(lock) && typeof lock.failures === "number" ? lock.failures : 0;
-  const failures = prev + 1;
-  if (failures >= MAX_ATTEMPTS) write(LOCK_KEY, { failures: 0, until: Date.now() + LOCKOUT_MS });
-  else write(LOCK_KEY, { failures, until: 0 });
+  const now = Date.now();
+  const fresh =
+    isPlainObject(lock) &&
+    typeof lock.failures === "number" &&
+    typeof lock.lastFailureAt === "number" &&
+    now - lock.lastFailureAt <= FAILURE_WINDOW_MS;
+  const failures = (fresh ? lock.failures : 0) + 1;
+  if (failures >= MAX_ATTEMPTS) write(LOCK_KEY, { failures: 0, until: now + LOCKOUT_MS });
+  else write(LOCK_KEY, { failures, lastFailureAt: now, until: 0 });
 }
 
 export async function loginUser({ email, password, remember }) {
