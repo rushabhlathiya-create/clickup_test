@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from "react";
 import { CAR_HTML } from "./CarMarkup.js";
+import { createState } from "./engine.js";
 import { MARK_PERIOD, SCENERY_PERIOD, createRenderer } from "./renderer.js";
 
 // Deterministic scenery: [x% within the grass strip, y within one pattern tile, kind]
@@ -47,6 +48,7 @@ function Stage({ rendererRef, children }) {
       player: player.current,
       enemyLayer: enemyLayer.current,
     });
+    r.render(createState());
     rendererRef.current = r;
     return () => {
       r.destroy();

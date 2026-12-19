@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
 
-function useAutoFocus() {
+function useAutoFocus(delay = 0) {
   const ref = useRef(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    const id = setTimeout(() => ref.current?.focus(), delay);
+    return () => clearTimeout(id);
+  }, [delay]);
   return ref;
 }
 
@@ -34,7 +37,8 @@ export function PauseOverlay({ onResume, onRestart }) {
 }
 
 export function GameOverModal({ result, onRestart, onMenu }) {
-  const ref = useAutoFocus();
+  // Delay focus so a key still held at the moment of the crash can't instantly restart.
+  const ref = useAutoFocus(500);
   return (
     <div className="overlay overlay--over" role="dialog" aria-modal="true" aria-label="Game over">
       <h2 className="overlay__title overlay__title--crash">Game Over</h2>
