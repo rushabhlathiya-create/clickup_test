@@ -21,9 +21,10 @@ export const requireAuth = wrap(async (req, _res, next) => {
 
 // Loads :game and 404s on unknown game ids.
 export const loadGame = wrap(async (req, _res, next) => {
-  const [rows] = await getPool().execute("SELECT id, title FROM games WHERE id = ?", [req.params.game]);
-  if (!rows.length) throw new HttpError(404, "Unknown game.");
-  req.game = rows[0];
+  const [rows] = await getPool().execute("SELECT id, title, status, config FROM games WHERE id = ?", [req.params.game]);
+  if (!rows.length || rows[0].status === "disabled") throw new HttpError(404, "Unknown game.");
+  const config = typeof rows[0].config === "string" ? JSON.parse(rows[0].config) : rows[0].config;
+  req.game = { id: rows[0].id, title: rows[0].title, status: rows[0].status, config: config || {} };
   next();
 });
 

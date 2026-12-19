@@ -1,0 +1,56 @@
+/* Shared styles for the card & finance games. Uses the platform --gx-* variables. */
+.fin-root { padding: 0.5rem 0.8rem 1rem; display: grid; gap: 0.6rem; font-size: 0.88rem; color: var(--gx-text); }
+.fin-root h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.fin-stats { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; }
+.fin-stat { background: var(--gx-surface); border: 1px solid var(--gx-border); border-radius: 8px; padding: 0.25rem 0.6rem; min-width: 5rem; }
+.fin-stat span { display: block; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--gx-muted); }
+.fin-stat strong { font-variant-numeric: tabular-nums; }
+.fin-stat--ok strong { color: var(--gx-ok); }
+.fin-stat--bad strong { color: var(--gx-danger); }
+.fin-banner { margin: 0; padding: 0.4rem 0.7rem; border-radius: 8px; background: #fbbf2422; border: 1px solid #fbbf2466; }
+.fin-notice { margin: 0; min-height: 1.2rem; color: var(--gx-accent-2); }
+.fin-notice.is-error { color: var(--gx-danger); }
+.fin-muted { color: var(--gx-muted); font-size: 0.8rem; }
+.fin-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
+.fin-panel { background: var(--gx-surface); border: 1px solid var(--gx-border); border-radius: 10px; padding: 0.6rem 0.75rem; min-width: 0; }
+.fin-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.fin-row .gx-btn, .fin-panel .gx-btn { padding: 0.35rem 0.7rem; font-size: 0.82rem; }
+.fin-btn-danger { border-color: var(--gx-danger); color: var(--gx-danger); }
+.fin-slider { display: grid; grid-template-columns: 7rem 1fr 4rem; gap: 0.5rem; align-items: center; margin: 0.2rem 0; }
+.fin-slider input[type="range"] { width: 100%; padding: 0; }
+.fin-slider output { text-align: right; font-variant-numeric: tabular-nums; }
+.fin-input { width: 6rem; padding: 0.3rem 0.5rem; border-radius: 6px; border: 1px solid var(--gx-border); background: var(--gx-surface-2); color: var(--gx-text); font: inherit; }
+.fin-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.fin-table th, .fin-table td { text-align: right; padding: 0.2rem 0.35rem; border-bottom: 1px solid var(--gx-border); }
+.fin-table th:first-child, .fin-table td:first-child { text-align: left; }
+.fin-table caption { text-align: left; color: var(--gx-muted); font-size: 0.75rem; padding-bottom: 0.2rem; }
+.fin-table tr.is-selected { background: #7c5cff33; }
+.fin-rowbtn { all: unset; cursor: pointer; display: block; width: 100%; }
+.fin-rowbtn:focus-visible, .gx-btn:focus-visible, .fin-input:focus-visible, .fin-card:focus-visible { outline: 2px solid var(--gx-accent-2); outline-offset: 2px; }
+.fin-up { color: var(--gx-ok); }
+.fin-down { color: var(--gx-danger); }
+.fin-chart { margin: 0; }
+.fin-chart svg { width: 100%; display: block; background: #05070f; border-radius: 8px; }
+.fin-chart figcaption { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; font-size: 0.75rem; padding-top: 0.2rem; }
+.fin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.fin-list li { padding: 0.3rem 0.5rem; background: var(--gx-surface-2); border-radius: 6px; }
+.fin-meter { position: relative; height: 1.3rem; background: var(--gx-surface-2); border-radius: 6px; overflow: hidden; }
+.fin-meter span { position: relative; z-index: 1; padding: 0 0.5rem; font-size: 0.75rem; line-height: 1.3rem; }
+.fin-meter__bar { position: absolute; inset: 0 auto 0 0; transition: width 0.2s; }
+.fin-meter__bar--ok { background: #4ade8055; }
+.fin-meter__bar--bad { background: #f8717155; }
+.fin-meter__bar--info { background: #22d3ee55; }
+.fin-cards { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.fin-card { background: var(--gx-surface-2); border: 2px solid var(--gx-border); border-radius: 10px; padding: 0.4rem 0.5rem; display: grid; gap: 0.2rem; text-align: left; color: var(--gx-text); font: inherit; }
+.fin-card--rare { border-color: #38bdf8; }
+.fin-card--epic { border-color: #c084fc; }
+.fin-card--legendary { border-color: #fbbf24; box-shadow: 0 0 10px #fbbf2455; }
+.fin-card.is-deck { background: #7c5cff33; }
+.fin-card__icon { font-size: 1.5rem; }
+.fin-card__cost { float: right; background: #2563eb; border-radius: 999px; padding: 0 0.45rem; font-weight: 700; }
+.fin-card button.gx-btn { padding: 0.2rem 0.45rem; font-size: 0.75rem; }
+button.fin-card { cursor: pointer; }
+button.fin-card:disabled { opacity: 0.45; cursor: not-allowed; }
+.fin-choice { display: grid; gap: 0.4rem; }
+.fin-choice .gx-btn { text-align: left; }
+@media (prefers-reduced-motion: reduce) { .fin-meter__bar { transition: none; } }

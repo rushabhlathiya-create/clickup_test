@@ -1,0 +1,76 @@
+/* Platform theme: dark gaming UI shared by the dashboard and the game shell. */
+:root {
+  --gx-bg: #0b1020; --gx-surface: #141b31; --gx-surface-2: #1c2542; --gx-border: #2a3558;
+  --gx-text: #e8ecf8; --gx-muted: #93a0c4; --gx-accent: #7c5cff; --gx-accent-2: #22d3ee;
+  --gx-danger: #f87171; --gx-ok: #4ade80;
+}
+body.gx-body { display: block; place-items: initial; background: var(--gx-bg); color: var(--gx-text); }
+.gx-btn { width: auto; padding: 0.55rem 1.1rem; border: 1px solid var(--gx-border); border-radius: 10px; background: var(--gx-surface-2);
+  color: var(--gx-text); font: inherit; font-weight: 600; cursor: pointer; transition: transform 0.15s, background 0.15s; }
+.gx-btn:hover:not(:disabled) { background: #26325a; transform: translateY(-1px); }
+.gx-btn--primary { background: linear-gradient(135deg, var(--gx-accent), #4f46e5); border-color: transparent; }
+.gx-btn--primary:hover:not(:disabled) { background: linear-gradient(135deg, #8f74ff, #5b52f0); }
+.gx-btn--ghost { background: transparent; }
+.gx-link { width: auto; display: inline; padding: 0; background: none; color: var(--gx-accent-2); text-decoration: underline; font: inherit; }
+.gx-muted { color: var(--gx-muted); font-size: 0.9rem; }
+.gx-error { color: var(--gx-danger); font-size: 0.9rem; }
+.gx-center { min-height: 60vh; display: grid; place-content: center; gap: 1rem; text-align: center; }
+.gx-row { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; margin-top: 0.75rem; }
+
+.gx-shell { width: min(1180px, 96vw); margin: 0 auto; padding: 0.75rem 0 5.5rem; }
+.gx-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; }
+.gx-bar h1 { margin: 0; font-size: 1.25rem; flex: 1; text-align: center; }
+.gx-bar__actions { display: flex; gap: 0.4rem; }
+.gx-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
+@media (max-width: 900px) { .gx-main { grid-template-columns: 1fr; } }
+
+.gx-stage { position: relative; aspect-ratio: 5 / 3; background: #05070f; border: 1px solid var(--gx-border); border-radius: 14px; overflow: hidden; }
+.gx-canvas { display: block; width: 100%; height: 100%; touch-action: none; background: #05070f; }
+.gx-ui { position: absolute; inset: 0; overflow: auto; padding-top: 3.2rem; }
+.gx-hud { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; padding: 0.45rem 0.8rem;
+  background: linear-gradient(#000a, transparent); pointer-events: none; font-size: 0.8rem; }
+.gx-hud span { display: block; color: var(--gx-muted); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.gx-hud strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.gx-overlay { position: absolute; z-index: 3; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem;
+  padding: 1rem; text-align: center; background: rgb(5 7 15 / 0.82); backdrop-filter: blur(3px); overflow: auto; animation: gx-fade 0.2s ease; }
+.gx-overlay h2 { margin: 0; font-size: 1.6rem; }
+.gx-big { margin: 0; font-size: 2.6rem; font-weight: 800; background: linear-gradient(135deg, var(--gx-accent-2), var(--gx-accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes gx-fade { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+
+.gx-side { display: grid; gap: 0.8rem; }
+.gx-panel, .gx-stats { background: var(--gx-surface); border: 1px solid var(--gx-border); border-radius: 12px; padding: 0.8rem 1rem; margin: 0; }
+.gx-panel h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.gx-stats { list-style: none; display: grid; gap: 0.35rem; }
+.gx-stats li { display: flex; justify-content: space-between; font-size: 0.9rem; }
+.gx-controls { margin: 0; display: grid; gap: 0.3rem; }
+.gx-controls div { display: flex; gap: 0.6rem; font-size: 0.85rem; }
+.gx-controls dt { min-width: 5.5rem; font-weight: 700; color: var(--gx-accent-2); }
+.gx-controls dd { margin: 0; color: var(--gx-muted); }
+.gx-tabs { display: flex; gap: 0.35rem; margin-bottom: 0.5rem; }
+.gx-chip { width: auto; padding: 0.25rem 0.7rem; border: 1px solid var(--gx-border); border-radius: 999px; background: transparent; color: var(--gx-muted); font-size: 0.8rem; }
+.gx-chip[aria-pressed="true"] { background: var(--gx-accent); border-color: var(--gx-accent); color: #fff; }
+.gx-board { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; font-size: 0.88rem; }
+.gx-board li { display: grid; grid-template-columns: 2.4rem 1fr auto; gap: 0.4rem; padding: 0.2rem 0.4rem; border-radius: 6px; }
+.gx-board .is-you { background: #7c5cff33; }
+.gx-board__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.gx-settings { border: 1px solid var(--gx-border); border-radius: 10px; margin-top: 0.75rem; padding: 0.5rem 0.9rem; min-width: min(360px, 90%); text-align: left; }
+.gx-settings legend { padding: 0 0.4rem; color: var(--gx-muted); font-size: 0.8rem; }
+.gx-setting { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.25rem 0; font-size: 0.9rem; }
+.gx-setting select { width: auto; padding: 0.3rem 0.5rem; border-radius: 6px; background: var(--gx-surface-2); color: var(--gx-text); border: 1px solid var(--gx-border); font: inherit; }
+.gx-setting input[type="range"] { width: 140px; padding: 0; }
+.gx-unlocked { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.25rem; }
+.gx-unlocked li { padding: 0.3rem 0.8rem; border-radius: 999px; background: #4ade8022; border: 1px solid #4ade8066; animation: gx-fade 0.4s ease; }
+
+.gx-touch { display: none; position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; padding: 0.6rem; gap: 0.5rem; justify-content: center; flex-wrap: wrap;
+  background: linear-gradient(transparent, #000b); }
+@media (pointer: coarse) { .gx-touch { display: flex; } }
+.gx-touch__btn { width: 64px; height: 56px; padding: 0; border-radius: 14px; background: #ffffff22; border: 1px solid #ffffff44; font-size: 1.3rem; touch-action: none; user-select: none; }
+.gx-touch__btn:active { background: #7c5cff; }
+@media (prefers-reduced-motion: reduce) { .gx-overlay, .gx-unlocked li { animation: none; } .gx-btn { transition: none; } }
+body.gx-touch-on .gx-touch { display: flex; }
+body.gx-touch-off .gx-touch { display: none !important; }
+html[data-reduce-motion] *, html[data-reduce-motion] *::before { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+/* UI games (cards, finance, management) need more room than the 5:3 canvas stage. */
+.gx-stage[data-kind="ui"] { aspect-ratio: auto; height: min(82vh, 800px); min-height: 520px; background: linear-gradient(180deg, #0b1020, #0e1630); }
+@media (max-width: 900px) { .gx-stage[data-kind="ui"] { height: 78vh; } }

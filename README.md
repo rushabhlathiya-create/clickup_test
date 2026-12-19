@@ -15,17 +15,24 @@ and repeated failed logins lock the account for 30s. Sign-up reveals whether an 
 ## API (all under `/api`, Bearer token except register/login/health)
 
 - Auth: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`
-- Users: `GET|PATCH|DELETE /users/me`
-- Games: `GET /games`, `GET /games/:game/data`
-- Scores: `POST|GET /games/:game/scores`, `DELETE /games/:game/scores/:id`
+- Users: `GET|PATCH|DELETE /users/me`; `GET|PATCH /users/me/preferences`; `GET /users/me/stats`; `GET /users/me/history?game=&limit=&offset=`
+- Catalog: `GET /games` (with your best score / last played / play counts), `GET /games/categories`, `GET /games/:game` (details + config)
+- Sessions: `POST /games/:game/sessions` (start), `POST /games/:game/sessions/:id/finish` (score, completed, activeSeconds; idempotent; returns rank + newly unlocked achievements)
+- Scores: `POST|GET /games/:game/scores` (distance-scored racing only), `DELETE /games/:game/scores/:id`
 - Leaderboard: `GET /games/:game/leaderboard?period=all|week|day&limit=`
-- Progress: `GET|PUT|DELETE /games/:game/progress`; preferences: `PATCH /games/:game/prefs`
+- Progress: `GET|PUT|DELETE /games/:game/progress`; per-game settings: `PATCH /games/:game/prefs` (validated against the game's catalog settings)
+- Achievements: `GET /achievements?game=`
 
 ## Games
 
-After login a game selection screen is shown. The Racing Car Game (Turbo Racer) is built with React hooks:
-steer with the arrow keys (Left/Right), Up/Down change speed, P or Esc pauses; on-screen buttons appear on touch devices.
+After login the dashboard (search, featured, recently played, recommended, popular, category rows) lists 29 games in five
+categories. Every Play button opens `#/play/<id>`; the common shell (`src/platform/`) provides pause / resume / restart /
+exit, settings, controls, touch buttons, progress saving, results, leaderboard and achievements. The original Racing Car Game
+(Turbo Racer, `src/games/racing/`) is unchanged and launched through the same launcher.
 
-Game data (scores, stats, saved in-progress race, sound preference) is stored per user in MySQL via the API.
-`npm test` runs the engine tests and the API integration tests (the latter need a reachable MySQL with the schema
+Game metadata, settings, controls and score caps live in `server/catalog/*.js` and are synced into MySQL by `npm run db:setup`.
+Scores are computed in the browser, so the API caps them per game (`maxScore`, `maxScorePerSecond` x server-measured session time).
+To add a game see `src/games/README.md`.
+
+`npm test` runs the game logic tests and the API integration tests (the latter need a reachable MySQL with the schema
 applied; `DB_NAME` must end in `_test`, e.g. `DB_NAME=racing_test npm run db:setup && DB_NAME=racing_test npm test`).

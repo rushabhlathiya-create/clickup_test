@@ -24,6 +24,7 @@ export default function useRacingGame() {
   const progressRef = useRef({ queued: false, snap: null, keepalive: false }); // coalesces progress saves
   const syncRef = useRef(Promise.resolve()); // serializes server writes so they land in order
   const stateRef = useRef(createState());
+  const playMsRef = useRef(0); // active play time of the current run, reported with the score
   const statusRef = useRef(status);
   const inputRef = useRef({ left: false, right: false, up: false, down: false });
   statusRef.current = status;
@@ -71,6 +72,7 @@ export default function useRacingGame() {
 
   const begin = useCallback((s, nextStatus) => {
     stateRef.current = s;
+    playMsRef.current = 0;
     inputRef.current = { left: false, right: false, up: false, down: false };
     rendererRef.current?.render(s);
     setHud(hudOf(s));
@@ -140,10 +142,11 @@ export default function useRacingGame() {
     setResult({ ...run, best: Math.max(data.highScore, run.score), isNewBest, saveFailed: false });
     setStatus("over");
     // Retry with backoff; the run id makes repeats safe if an earlier attempt actually landed.
+    const durationSec = Math.round(playMsRef.current / 1000);
     const finishedAt = Date.now();
     const runId = crypto.randomUUID().replaceAll("-", "");
     const attempt = (n) =>
-      enqueue(() => submitScore(GAME, { ...run, runId, ageMs: Date.now() - finishedAt }))
+      enqueue(() => submitScore(GAME, { ...run, durationSec, runId, ageMs: Date.now() - finishedAt }))
         .then((r) => {
           setData((d) => ({ ...d, ...r.data, prefs: d.prefs }));
           setResult((cur) => cur && { ...cur, best: Math.max(cur.best, r.highScore), isNewBest: cur.isNewBest || r.isNewBest, saveFailed: false });
@@ -167,6 +170,7 @@ export default function useRacingGame() {
     const tick = (now) => {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
+      playMsRef.current += dt * 1000;
       const s = step(stateRef.current, dt, inputRef.current);
       rendererRef.current?.render(s);
       sound.setEngineSpeed(s.speed);

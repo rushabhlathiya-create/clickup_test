@@ -1,0 +1,32 @@
+/* Shared styles for the simulation UI games. Uses the platform --gx-* theme variables. */
+.sim { display: grid; gap: 0.6rem; padding: 0.5rem 0.8rem 1rem; font-size: 0.85rem; color: var(--gx-text); }
+.sim h2 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.sim__strip { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; align-items: center; background: var(--gx-surface); border: 1px solid var(--gx-border); border-radius: 10px; padding: 0.45rem 0.8rem; }
+.sim__strip strong { font-variant-numeric: tabular-nums; }
+.sim__strip span { color: var(--gx-muted); }
+.sim__cols { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.sim__panel { background: var(--gx-surface); border: 1px solid var(--gx-border); border-radius: 10px; padding: 0.6rem 0.8rem; min-width: 0; }
+.sim__panel fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sim__row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0; flex-wrap: wrap; }
+.sim__row > :first-child { flex: 1 1 8rem; min-width: 0; }
+.sim__row small, .sim small { color: var(--gx-muted); }
+.sim__step { display: inline-flex; align-items: center; gap: 0.35rem; }
+.sim__step output { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; }
+.sim .gx-btn { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.sim .gx-btn:focus-visible, .sim input:focus-visible { outline: 2px solid var(--gx-accent-2); outline-offset: 2px; }
+.sim .gx-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.sim input[type="range"] { width: 100%; padding: 0; accent-color: var(--gx-accent); }
+.sim table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sim th, .sim td { text-align: right; padding: 0.15rem 0.35rem; border-bottom: 1px solid var(--gx-border); white-space: nowrap; }
+.sim th:first-child, .sim td:first-child { text-align: left; }
+.sim th { color: var(--gx-muted); font-weight: 600; font-size: 0.75rem; }
+.sim .is-bad { color: var(--gx-danger); }
+.sim .is-good { color: var(--gx-ok); }
+.sim__bar { height: 6px; background: var(--gx-surface-2); border-radius: 999px; overflow: hidden; }
+.sim__bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--gx-accent), var(--gx-accent-2)); }
+.sim__log { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.15rem; color: var(--gx-muted); }
+.sim__log li:first-child { color: var(--gx-text); }
+.sim__choice { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sim__choice .gx-btn[aria-pressed="true"] { background: var(--gx-accent); border-color: var(--gx-accent); }
+.sim__warn { color: #fbbf24; }
+.sim__end { justify-self: stretch; padding: 0.55rem 1rem; font-size: 1rem; }

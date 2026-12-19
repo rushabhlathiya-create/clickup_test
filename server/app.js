@@ -2,6 +2,7 @@ import express from "express";
 import { config } from "./config.js";
 import { getPool } from "./db.js";
 import { errorHandler, notFound } from "./middleware.js";
+import achievementRoutes from "./routes/achievements.js";
 import authRoutes from "./routes/auth.js";
 import gameRoutes from "./routes/games.js";
 import userRoutes from "./routes/users.js";
@@ -28,6 +29,7 @@ export function createApp() {
   app.use("/api/auth", authRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/games", gameRoutes);
+  app.use("/api/achievements", achievementRoutes);
   app.use(notFound);
   app.use(errorHandler);
   return app;

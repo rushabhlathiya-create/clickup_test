@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { updateProfile } from "../data/gameDb.js";
 import { SESSION_STORAGE_KEY, getSession, loginUser, logoutUser, registerUser, verifySession } from "./storage.js";
 
 const AuthContext = createContext(null);
@@ -10,6 +11,17 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     await logoutUser();
     setSession(null);
+  }, []);
+
+  // Saves a new display name on the server and mirrors it into the stored session.
+  const rename = useCallback(async (name) => {
+    const u = await updateProfile({ name });
+    const s = getSession();
+    if (s) {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ ...s, name: u.name }));
+      setSession(getSession());
+    }
+    return u;
   }, []);
 
   // Confirm a restored session is still valid on the server; server-side expiry logs out.
@@ -37,8 +49,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user: session, login, logout, register: registerUser }),
-    [session, login, logout]
+    () => ({ user: session, login, logout, register: registerUser, rename }),
+    [session, login, logout, rename]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
