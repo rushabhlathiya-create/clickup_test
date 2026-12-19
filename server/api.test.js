@@ -104,6 +104,12 @@ describe("API", { skip: !dbUp && "MySQL not available" }, () => {
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body })).status, 201);
     assert.equal((await call("GET", "/api/games/racing/data", { token: ta })).json.gamesPlayed, before + 1);
     assert.equal((await call("POST", "/api/games/racing/scores", { token: ta, body: { ...body, runId: "bad" } })).status, 400);
+    // A retry flagged keepProgress leaves a newer race's saved progress alone.
+    const st = { playerX: 1, speed: 50, distance: 10, scroll: 3, enemies: [] };
+    await call("PUT", "/api/games/racing/progress", { token: ta, body: { state: st } });
+    await call("POST", "/api/games/racing/scores", { token: ta, body: { score: 1, distance: 5, runId: "b".repeat(32), keepProgress: true } });
+    assert.deepEqual((await call("GET", "/api/games/racing/progress", { token: ta })).json.state, st);
+    await call("DELETE", "/api/games/racing/progress", { token: ta });
   });
 
   test("leaderboard ranks users", async (t) => {

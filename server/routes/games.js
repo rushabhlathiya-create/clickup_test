@@ -66,6 +66,8 @@ game.post(
       throw new HttpError(400, "runId must be a 32-character hex string.");
     }
     const runId = b.runId ?? null;
+    // Retries of an older run must not wipe the progress of a race started since.
+    const keepProgress = b.keepProgress === true;
 
     const out = await withTransaction(async (c) => {
       // Lock the stats row (creating it if needed) so concurrent submissions stay consistent.
@@ -106,7 +108,9 @@ game.post(
         [score, score, distance, req.user.id, req.game.id]
       );
       // A finished run ends any saved in-progress run.
-      await c.execute("DELETE FROM game_progress WHERE user_id = ? AND game_id = ?", [req.user.id, req.game.id]);
+      if (!keepProgress) {
+        await c.execute("DELETE FROM game_progress WHERE user_id = ? AND game_id = ?", [req.user.id, req.game.id]);
+      }
       return { id: ins.insertId, isNewBest, highScore: Math.max(before.high_score, score) };
     });
     res.status(201).json({ ...out, data: await loadData(getPool(), req.user.id, req.game.id) });
